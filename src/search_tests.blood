@@ -57,3 +57,15 @@ test "a package without a candidate gives no choice" {
         assert [s.names[c.group].clone() for c in choices] == ["nano"]
     }
 }
+
+test "description is trimmed and keeps its continued lines" {
+    let data = b"Package: a\nDescription:\n Meta b\n c\n"
+    let r = description_at(data, 0)
+    assert std.text.from_utf8_lossy(data[r.start..r.end]) == "Meta b\n c"
+}
+
+test "translated description is read before the plain one" {
+    let data = b"Package: a\nDescription: plain\nDescription-en: short\n more\n"
+    let r = description_at(data, 0)
+    assert std.text.from_utf8_lossy(data[r.start..r.end]) == "short\n more"
+}

@@ -1,6 +1,52 @@
 namespace apt_vein
 
-fn run(args: Vec<str>) -> u8 needs { std.sys.Stdio, Posix } {
+const NATIVE_ARCH: str = "amd64"
+const ARCH_PATH: str = "/var/lib/dpkg/arch"
+const APT_ETC: str = "/etc/apt"
+const APT_LISTS: str = "/var/lib/apt/lists"
+const NO_WORDS_MESSAGE: str = "E: You must give at least one search pattern"
+const REGEX_MESSAGE: str = "E: Regex compilation error"
+
+// The architectures of dpkg, the native one first; `amd64` when the file is missing or empty.
+fn read_arches(path: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let arches: Vec<str> = []
+    if std.sys.Fs.exists(path)? {
+        arches = split_words(std.text.from_utf8_lossy(std.sys.Fs.read(path)?))
+    }
+    if arches.len() == 0 {
+        let fallback: Vec<str> = [NATIVE_ARCH]
+        return fallback
+    }
+    arches
+}
+
+// Every word as a compiled pattern, or nothing when one word is refused.
+fn compile_all(words: Vec<str>) -> Option<Vec<Pattern>> needs { Posix } {
+    let patterns: Vec<Pattern> = []
+    for word in words {
+        if compile(word) is .Some(p) { patterns.push(p) } else { return .None }
+    }
+    .Some(patterns)
+}
+
+// Reads the files in their order, then prints the matches; the store is built once for all of them.
+fn print_search(patterns: Vec<Pattern>) -> u8 needs { std.sys.Fs, std.sys.Stdio, Posix } fails { std.sys.IoError, std.os.Errno } {
+    let arches = read_arches(ARCH_PATH)?
+    let files = index_files(read_sources(APT_ETC)?, arches.clone(), APT_LISTS)?
+    let pins = read_pins(APT_ETC)?
+    let s = new_store(arches)
+    for i in 0..files.len() {
+        let scanned = read_scan(files[i].path.clone())?
+        add_scan(mut s, i, files[i].clone(), move scanned, pins)
+    }
+    let choices = choose(s, patterns)
+    let out = std.bytes.Bytes.new()
+    print_matches(s, files, choices, patterns, mut out)?
+    std.sys.Stdio.write_out(out)?
+    0
+}
+
+fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, Posix } fails { std.sys.IoError, std.os.Errno } {
     match parse_args(args) {
         .BadOption { option: o } => {
             std.sys.Stdio.eprintln("apt-vein: option not supported: $o")
@@ -8,17 +54,16 @@ fn run(args: Vec<str>) -> u8 needs { std.sys.Stdio, Posix } {
         },
         .Words { words: w } => {
             if w.len() == 0 {
-                std.sys.Stdio.eprintln("E: You must give at least one search pattern")
+                std.sys.Stdio.eprintln(NO_WORDS_MESSAGE)
                 100
             } else {
                 use_utf8()
-                for word in w {
-                    if compile(word) is .None {
-                        std.sys.Stdio.eprintln("E: Regex compilation error")
-                        return 100
-                    }
+                if compile_all(w) is .Some(patterns) {
+                    print_search(patterns)?
+                } else {
+                    std.sys.Stdio.eprintln(REGEX_MESSAGE)
+                    100
                 }
-                0
             }
         },
     }
@@ -27,6 +72,10 @@ fn run(args: Vec<str>) -> u8 needs { std.sys.Stdio, Posix } {
 pub fn main() -> u8 {
     provide { std.sys.Host, Posix } {
         let args = std.os.args()
-        run(args)
+        try { run(args)? } catch {
+            std.sys.IoError { kind: .BrokenPipe, .. } => 0,
+            std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("apt-vein: cannot use $path"); 1 },
+            std.os.Errno { .. } => { std.sys.Stdio.eprintln("apt-vein: cannot release a file"); 1 },
+        }
     }
 }

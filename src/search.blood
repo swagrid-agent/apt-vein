@@ -78,3 +78,64 @@ pub fn choose(s: Store, patterns: Vec<Pattern>) -> Vec<Choice> needs { Posix } {
     sort_choices(s, mut choices)
     choices
 }
+
+const TRIM_SPACE: u8 = 32
+const TRIM_TAB: u8 = 9
+const TRIM_LINE_END: u8 = 10
+const TRIM_RETURN: u8 = 13
+const DESCRIPTION_NAME: str = "Description"
+const TRANSLATED_NAME: str = "Description-en"
+const LINE_END_BYTE: u8 = 10
+const PRINT_SEPARATOR: str = " - "
+
+fn is_trim_byte(b: u8) -> bool {
+    b == TRIM_SPACE || b == TRIM_TAB || b == TRIM_LINE_END || b == TRIM_RETURN
+}
+
+// The same text without the spaces and line ends at both ends.
+fn trimmed(data: [u8], text: Range) -> Range {
+    let start = text.start
+    let end = text.end
+    while start < end && is_trim_byte(data[start]) { start = start + 1 }
+    while end > start && is_trim_byte(data[end - 1]) { end = end - 1 }
+    Range { start: start, end: end }
+}
+
+// Rule 23: the description of the record that begins at `at`; the translated one (Description-en) wins.
+// An empty range at `at` when the record has no description.
+pub fn description_at(data: [u8], at: u64) -> Range {
+    if next_record(data, at) is .Some(record) {
+        if field(data, record, TRANSLATED_NAME) is .Some(text) { return trimmed(data, text) }
+        if field(data, record, DESCRIPTION_NAME) is .Some(text) { return trimmed(data, text) }
+    }
+    Range { start: at, end: at }
+}
+
+// Rule 24: name, " - " and the first line of the description, one line for each choice.
+fn print_choice(s: Store, data: [u8], choice: Choice, patterns: Vec<Pattern>, mut out: std.bytes.Bytes) needs { Posix } {
+    let text = description_at(data, choice.place.at)
+    let body = data[text.start..text.end]
+    for word in choice.open {
+        if !found(patterns[word], body) { return }
+    }
+    let first_end = std.bytes.find_byte(data, text.start, text.end, LINE_END_BYTE)
+    out.push_str(s.names[choice.group])
+    out.push_str(PRINT_SEPARATOR)
+    out.push_bytes(data[text.start..first_end])
+    out.push_byte(LINE_END_BYTE)
+}
+
+// Rules 23 and 24: the choices come sorted by file, so each list file is mapped once, when its first choice comes up.
+pub fn print_matches(s: Store, files: Vec<IndexFile>, choices: Vec<Choice>, patterns: Vec<Pattern>, mut out: std.bytes.Bytes) needs { std.sys.Fs, Posix } fails { std.sys.IoError, std.os.Errno } {
+    let at: u64 = 0
+    while at < choices.len() {
+        let file = choices[at].place.file
+        let map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(files[file].path.clone()))?
+        let data = map.view_of()
+        while at < choices.len() && choices[at].place.file == file {
+            print_choice(s, data, choices[at], patterns, mut out)
+            at = at + 1
+        }
+        std.ReadMap.close(move map)?
+    }
+}
