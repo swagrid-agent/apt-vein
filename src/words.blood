@@ -10,12 +10,15 @@ const LC_ALL: i32 = 6
 const EXTENDED_ICASE_NOSUB: i32 = 11
 const STARTEND: i32 = 4
 
+// A word compiled by the C library, with the plain text that every match must hold.
 pub struct Pattern { compiled: Vec<u64>, part: Vec<u8>, plain: bool }
 
+// Rule 3: the C library matches UTF-8 text, as the original does with `LC_ALL=C.UTF-8`.
 pub fn use_utf8() -> bool needs { Posix } {
     Posix.setlocale(LC_ALL, c"C.UTF-8").is_some()
 }
 
+// Rule 3: nothing when the word is no valid regular expression.
 pub fn compile(word: str) -> Option<Pattern> needs { Posix } {
     let compiled: Vec<u64> = Vec.filled(32, 0u64)
     let status = provide { std.mem.Arena } {
@@ -27,6 +30,7 @@ pub fn compile(word: str) -> Option<Pattern> needs { Posix } {
     .Some(Pattern { compiled: compiled, part: part, plain: part.len() > 0 && part.len() == raw.len() })
 }
 
+// True when the word is found; the C library is asked only when the plain part cannot decide.
 pub fn found(p: Pattern, text: [u8]) -> bool needs { Posix } {
     if p.part.len() > 0 && !contains(text, p.part) { return false }
     if p.plain { return true }

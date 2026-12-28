@@ -10,6 +10,7 @@ fn is_separator(b: u8) -> bool {
     b == SPACE || b == TAB || b == LINE_END
 }
 
+// The words of a text; spaces, tabs and line ends separate them.
 pub fn split_words(text: str) -> Vec<str> {
     let words: Vec<str> = []
     let data = std.bytes.of_str(text)
@@ -35,6 +36,7 @@ fn char_end(data: [u8], at: u64) -> u64 {
     stop
 }
 
+// True when the whole text fits the pattern: `*` is any run of characters, `?` is one character.
 pub fn glob_match(pattern: str, text: str) -> bool {
     let p = std.bytes.of_str(pattern)
     let t = std.bytes.of_str(text)

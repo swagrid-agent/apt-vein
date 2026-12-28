@@ -1,5 +1,6 @@
 namespace apt_vein
 
+// A group that may be printed; `open` holds the numbers of the words its description must still hold.
 pub struct Choice { place: Place, group: u64, open: Vec<u64> }
 
 // What the search knows about one group: its place and, for each word, whether it is marked.
@@ -84,7 +85,7 @@ fn visit_group(s: Store, group: u64, patterns: Vec<Pattern>, mut marks: Vec<Mark
     if main_slot(s, group) is .Some(slot) {
         if place_of(s, slot) is .Some(place) { marks[group].place = .Some(place) }
     }
-    if any_marked(marks[group].words.clone()) { pass_to_providers(s, group, mut marks) }
+    if any_marked(marks[group].words) { pass_to_providers(s, group, mut marks) }
 }
 
 fn sort_choices(s: Store, mut choices: Vec<Choice>) {
@@ -111,17 +112,12 @@ pub fn choose(s: Store, patterns: Vec<Pattern>) -> Vec<Choice> needs { Posix } {
     choices
 }
 
-const TRIM_SPACE: u8 = 32
-const TRIM_TAB: u8 = 9
-const TRIM_LINE_END: u8 = 10
-const TRIM_RETURN: u8 = 13
 const DESCRIPTION_NAME: str = "Description"
 const TRANSLATED_NAME: str = "Description-en"
-const LINE_END_BYTE: u8 = 10
 const PRINT_SEPARATOR: str = " - "
 
 fn is_trim_byte(b: u8) -> bool {
-    b == TRIM_SPACE || b == TRIM_TAB || b == TRIM_LINE_END || b == TRIM_RETURN
+    is_separator(b) || b == RETURN_BYTE
 }
 
 // The same text without the spaces and line ends at both ends.
@@ -143,18 +139,18 @@ pub fn description_at(data: [u8], at: u64) -> Range {
     Range { start: at, end: at }
 }
 
-// Rule 24: name, " - " and the first line of the description, one line for each choice.
+// Rules 23 and 24: name, " - " and the first line of the description, one line for each choice.
 fn print_choice(s: Store, data: [u8], choice: Choice, patterns: Vec<Pattern>, mut out: std.bytes.Bytes) needs { Posix } {
     let text = description_at(data, choice.place.at)
     let body = data[text.start..text.end]
     for word in choice.open {
         if !found(patterns[word], body) { return }
     }
-    let first_end = std.bytes.find_byte(data, text.start, text.end, LINE_END_BYTE)
+    let first_end = std.bytes.find_byte(data, text.start, text.end, LINE_END)
     out.push_str(s.names[choice.group])
     out.push_str(PRINT_SEPARATOR)
     out.push_bytes(data[text.start..first_end])
-    out.push_byte(LINE_END_BYTE)
+    out.push_byte(LINE_END)
 }
 
 // Rules 23 and 24: the choices come sorted by file, so each list file is mapped once, when its first choice comes up.

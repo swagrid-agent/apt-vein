@@ -39,8 +39,8 @@ fn print_search(patterns: Vec<Pattern>) -> u8 needs { std.sys.Fs, std.sys.Stdio,
     let scans = std.tasks.par_map_dynamic(files, 1) { f => read_one(f.path) }
     for i in 0..files.len() {
         let one = if std.mem.replace(mut scans[i], .None) is .Some(ready) { ready } else { read_scan(files[i].path.clone())? }
-        for q in one.qualified.clone() { wanted.push(q.clone()) }
-        add_scan(mut s, i, files[i].clone(), move one, pins)
+        for q in one.qualified { wanted.push(q.clone()) }
+        add_scan(mut s, i, files[i], move one, pins)
     }
     add_qualified(mut s, wanted)
     let choices = choose(s, patterns)

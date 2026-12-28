@@ -1,14 +1,12 @@
 namespace apt_vein
 
 const SLASH: u8 = 47
-const COLON: u8 = 58
 const AT_SIGN: u8 = 64
 const UNDERSCORE: u8 = 95
 const HEX_DIGITS_TO_LETTERS: u8 = 87
 const HEX_DIGITS_TO_NUMBER: u8 = 48
 const HEX_RADIX: u8 = 16
 const DECIMAL_TEN: u8 = 10
-const SPACE_BYTE: u8 = 32
 const DELETE_BYTE: u8 = 127
 
 fn is_escaped(b: u8) -> bool {
@@ -28,14 +26,14 @@ fn percent_text(b: u8) -> str {
 
 fn quoted_byte(b: u8) -> str {
     if b == SLASH { return "_" }
-    if is_escaped(b) || b <= SPACE_BYTE || b >= DELETE_BYTE { return percent_text(b) }
+    if is_escaped(b) || b <= SPACE || b >= DELETE_BYTE { return percent_text(b) }
     std.text.from_utf8_lossy([b])
 }
 
 // Index of the first byte after "SCHEME://", or 0 when there is no scheme.
 fn host_start(data: [u8]) -> u64 {
     let n = data.len()
-    let colon = std.bytes.find_byte(data, 0, n, COLON)
+    let colon = std.bytes.find_byte(data, 0, n, COLON_BYTE)
     let slash = std.bytes.find_byte(data, 0, n, SLASH)
     if colon < slash && colon + 2 < n && data[colon + 1] == SLASH && data[colon + 2] == SLASH {
         return colon + 3
@@ -55,6 +53,7 @@ fn after_userinfo(data: [u8], start: u64) -> u64 {
     found
 }
 
+// Rule 7: a URI as the beginning of a list file name.
 pub fn quote(uri: str) -> str {
     let data = std.bytes.of_str(uri)
     let from = after_userinfo(data, host_start(data))
@@ -66,22 +65,27 @@ pub fn quote(uri: str) -> str {
     out
 }
 
+// The host name of a URI, without user, password and port.
 pub fn site_of(uri: str) -> str {
     let data = std.bytes.of_str(uri)
     let n = data.len()
     let start = after_userinfo(data, host_start(data))
     let end = start
-    while end < n && data[end] != SLASH && data[end] != COLON { end = end + 1 }
+    while end < n && data[end] != SLASH && data[end] != COLON_BYTE { end = end + 1 }
     uri[start..end].clone()
 }
 
+// What a list file holds.
 @derive(Copy, Eq)
 pub enum Kind { Packages, Translation, Status }
 
+// One list file with the facts that pins look at.
 pub struct IndexFile { path: str, kind: Kind, arch: str, component: str, site: str, release: Release }
 
+// One component of a place with its architectures.
 pub struct Part { component: str, arches: Vec<str> }
 
+// Rule 8: all sources with the same base name.
 pub struct ListPlace { base: str, site: str, flat: bool, parts: Vec<Part> }
 
 const STATUS_PATH: str = "/var/lib/dpkg/status"

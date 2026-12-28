@@ -2,10 +2,10 @@ namespace apt_vein
 
 const HASH_BYTE: u8 = 35
 const CLOSE_BYTE: u8 = 93
-const NEWLINE_BYTE: u8 = 10
 const COMMA_BYTE: u8 = 44
 const DOT_BYTE: u8 = 46
 
+// One source: a URI with one suite; no architectures means those of dpkg.
 pub struct Source { uri: str, suite: str, components: Vec<str>, arches: Vec<str> }
 
 fn split_on(text: str, sep: u8) -> Vec<str> {
@@ -49,12 +49,13 @@ fn list_line(raw: str) -> Option<Source> {
     .Some(Source { uri: words[0].clone(), suite: words[1].clone(), components: components, arches: arch_values(options) })
 }
 
+// Rule 6: the sources of a `.list` file.
 pub fn parse_list(text: str) -> Vec<Source> {
     let sources: Vec<Source> = []
     let data = std.bytes.of_str(text)
     let start: u64 = 0
     while start < data.len() {
-        let end = std.bytes.find_byte(data, start, data.len(), NEWLINE_BYTE)
+        let end = std.bytes.find_byte(data, start, data.len(), LINE_END)
         if list_line(text[start..end]) is .Some(source) { sources.push(source) }
         start = end + 1
     }
@@ -95,20 +96,22 @@ fn record_sources(data: [u8], record: Range) -> Vec<Source> {
     sources
 }
 
+// The same data without the lines that begin with `#`.
 pub fn without_comments(data: [u8]) -> std.bytes.Bytes {
     let kept = std.bytes.Bytes.new()
     let start: u64 = 0
     while start < data.len() {
-        let end = std.bytes.find_byte(data, start, data.len(), NEWLINE_BYTE)
+        let end = std.bytes.find_byte(data, start, data.len(), LINE_END)
         if data[start] != HASH_BYTE {
             kept.push_bytes(data[start..end])
-            kept.push_byte(NEWLINE_BYTE)
+            kept.push_byte(LINE_END)
         }
         start = end + 1
     }
     kept
 }
 
+// Rule 5: the sources of a `.sources` file.
 pub fn parse_deb822(raw: [u8]) -> Vec<Source> {
     let kept = without_comments(raw)
     let data = kept.view_of()
@@ -140,6 +143,7 @@ fn ends_with_suffix(name: str, suffix: str) -> bool {
     bytes[bytes.len() - suffix.len() - 1] == DOT_BYTE
 }
 
+// Rules 4 and 10: the file names that count; the suffix "" stands for a name without a dot.
 pub fn is_part_name(name: str, suffixes: Vec<str>) -> bool {
     if !has_valid_name(name) { return false }
     for i in 0..suffixes.len() {
@@ -148,6 +152,7 @@ pub fn is_part_name(name: str, suffixes: Vec<str>) -> bool {
     false
 }
 
+// The paths of the files that count in a folder, sorted by name; nothing when the folder is missing.
 pub fn part_files(folder: str, suffixes: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
     let none: Vec<str> = []
     if !std.sys.Fs.exists(folder)? { return none }
@@ -164,6 +169,7 @@ fn read_one_file(path: str) -> Vec<Source> needs { std.sys.Fs } fails { std.sys.
     parse_list(std.text.from_utf8_lossy(data))
 }
 
+// Rule 4: all sources in their order.
 pub fn read_sources(etc: str) -> Vec<Source> needs { std.sys.Fs } fails { std.sys.IoError } {
     let sources: Vec<Source> = []
     let main_path = std.path.join(etc, "sources.list")

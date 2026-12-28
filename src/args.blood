@@ -1,7 +1,9 @@
 namespace apt_vein
 
+// What the arguments ask for: a search for words, or an option that apt-vein does not have.
 pub enum Request { Words { words: Vec<str> }, BadOption { option: str } }
 
+// Rule 1: words and options, from left to right.
 pub fn parse_args(args: Vec<str>) -> Request {
     let words: Vec<str> = []
     let ended = false

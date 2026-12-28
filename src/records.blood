@@ -1,5 +1,6 @@
 namespace apt_vein
 
+// A piece of the data, from `start` up to but not including `end`.
 @derive(Copy)
 pub struct Range { start: u64, end: u64 }
 
@@ -25,6 +26,7 @@ fn adjust_cr(data: [u8], pos: u64, le: u64, bound: u64) -> u64 {
     ce
 }
 
+// The next record from `from` on; empty lines separate the records.
 pub fn next_record(data: [u8], from: u64) -> Option<Range> {
     let n = data.len()
     let at = from
@@ -72,6 +74,7 @@ fn process_field(data: [u8], record_end: u64, n: u64, pos: u64, nl: u64) -> u64 
     if nl == n || nl > record_end { record_end } else { nl + 1 }
 }
 
+// The value of a field with its continued lines; the name has no case.
 pub fn field(data: [u8], record: Range, name: str) -> Option<Range> {
     let n = data.len()
     let pos = record.start

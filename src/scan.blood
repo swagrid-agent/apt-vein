@@ -1,18 +1,19 @@
 namespace apt_vein
 
+// The values of the field `Multi-Arch`.
 @derive(Copy, Eq)
 pub enum MultiArch { No, Same, Foreign, Allowed }
 
+// What the search needs of one record; `at` is the byte where it begins.
 pub struct Entry { at: u64, name: str = "", version: str = "", arch: str = "", multi_arch: MultiArch = MultiArch.No, provides: str = "", md5: u64 = 0, has_text: bool = false, installed: bool = false }
 
+// A package that a dependency field names together with its architecture.
 pub struct Qualified { name: str, arch: str }
 
+// Everything that is taken from one list file.
 pub struct Scan { entries: Vec<Entry>, qualified: Vec<Qualified> }
 
-const SCAN_NEWLINE: u8 = 10
 const RETURN_BYTE: u8 = 13
-const SCAN_SPACE: u8 = 32
-const TAB_BYTE: u8 = 9
 const COLON_BYTE: u8 = 58
 const LETTER_A: u8 = 65
 const LETTER_B: u8 = 66
@@ -26,7 +27,6 @@ const LETTER_S: u8 = 83
 const LETTER_V: u8 = 86
 const OPEN_PAREN_BYTE: u8 = 40
 const CLOSE_PAREN_BYTE: u8 = 41
-const SCAN_COMMA: u8 = 44
 const PIPE_BYTE: u8 = 124
 const SCAN_HEX_RADIX: u64 = 16
 const MD5_DIGITS: u64 = 16
@@ -45,18 +45,8 @@ fn without_return(data: [u8], pos: u64, nl: u64) -> u64 {
     if nl > pos && data[nl - 1] == RETURN_BYTE { nl - 1 } else { nl }
 }
 
-fn scan_blank(data: [u8], from: u64, to: u64) -> bool {
-    let i = from
-    while i < to {
-        let b = data[i]
-        if b != SCAN_SPACE && b != TAB_BYTE && b != RETURN_BYTE { return false }
-        i = i + 1
-    }
-    true
-}
-
 fn is_continuation(b: u8) -> bool {
-    b == SCAN_SPACE || b == TAB_BYTE
+    b == SPACE || b == TAB
 }
 
 fn hex_value(b: u8) -> u64 {
@@ -103,8 +93,9 @@ fn add_piece(mut qualified: Vec<Qualified>, data: [u8], from: u64, to: u64) {
     if std.bytes.find_byte(data, from, to, COLON_BYTE) < to { add_token(mut qualified, scan_text(data, from, to)) }
 }
 
-// Splits the value of a dependency field at `,` and `|` outside ( ).
+// Splits the value of a dependency field at `,` and `|` outside ( ); a line without `:` names no architecture.
 fn add_dependency_names(mut qualified: Vec<Qualified>, data: [u8], from: u64, to: u64) {
+    if std.bytes.find_byte(data, from, to, COLON_BYTE) == to { return }
     let token_start = from
     let depth: u64 = 0
     let i = from
@@ -114,7 +105,7 @@ fn add_dependency_names(mut qualified: Vec<Qualified>, data: [u8], from: u64, to
             depth = depth + 1
         } else if b == CLOSE_PAREN_BYTE && depth > 0 {
             depth = depth - 1
-        } else if depth == 0 && (b == SCAN_COMMA || b == PIPE_BYTE) {
+        } else if depth == 0 && (b == COMMA_BYTE || b == PIPE_BYTE) {
             add_piece(mut qualified, data, token_start, i)
             token_start = i + 1
         }
@@ -188,9 +179,9 @@ pub fn scan(data: [u8]) -> Scan {
     let in_dependency = false
     let pos: u64 = 0
     while pos < n {
-        let nl = std.bytes.find_byte(data, pos, n, SCAN_NEWLINE)
+        let nl = std.bytes.find_byte(data, pos, n, LINE_END)
         let ce = without_return(data, pos, nl)
-        if scan_blank(data, pos, ce) {
+        if line_is_empty(data, pos, ce) {
             if has_record { entries.push(cur.clone()) }
             has_record = false
             in_dependency = false

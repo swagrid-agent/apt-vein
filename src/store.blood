@@ -1,17 +1,22 @@
 namespace apt_vein
 
+// One version of a package; `current` means installed.
 pub struct Seen { version: str, priority: i64, pinned: bool, md5: u64, current: bool }
 
+// Rule 14: a description is known by its group and md5.
 @derive(Copy, Eq, Hash)
 pub struct TextKey { group: u64, md5: u64, translated: bool }
 
+// A record: the number of the list file and the byte where it begins.
 @derive(Copy, Eq)
 pub struct Place { file: u64, at: u64 }
 
+// All packages; a slot is group * (number of architectures + 1) + number of the architecture, the last one is `any`.
 pub struct Store { arches: Vec<str>, ids: Map<str, u64>, names: Vec<str>, slots: Vec<Vec<Seen>>, providers: Vec<Vec<u64>>, texts: Map<TextKey, Place> }
 
 const PRIORITY_NOT_INSTALLED: i64 = -1
 
+// An empty store for these architectures.
 pub fn new_store(arches: Vec<str>) -> Store {
     Store { arches: arches.clone(), ids: Map.new(), names: [], slots: [], providers: [], texts: Map.new() }
 }
@@ -84,8 +89,7 @@ fn add_translation(mut s: Store, file: u64, e: Entry) {
     }
 }
 
-fn add_version(mut s: Store, file: u64, e: Entry, priority: i64, current: bool, pins: Vec<Pin>) {
-    let group = group_id(mut s, e.name)
+fn add_version(mut s: Store, group: u64, file: u64, e: Entry, priority: i64, current: bool, pins: Vec<Pin>) {
     if e.has_text {
         add_text(mut s, TextKey { group: group, md5: e.md5, translated: false }, Place { file: file, at: e.at })
     }
@@ -138,8 +142,7 @@ fn add_provided(mut s: Store, provider: u64, e: Entry, provided: str) {
 }
 
 // Rule 19: the record of package P = (N, B) is a provider of what it offers; the list files come in order.
-fn add_providers(mut s: Store, e: Entry) {
-    let own = group_id(mut s, e.name)
+fn add_providers(mut s: Store, own: u64, e: Entry) {
     if slot_of(s, own, e.arch) is .Some(provider) {
         if e.multi_arch == MultiArch.Foreign {
             for i in 0..s.arches.len() {
@@ -174,9 +177,10 @@ pub fn add_scan(mut s: Store, file: u64, index: IndexFile, move scanned: Scan, p
             add_translation(mut s, file, e)
         } else {
             if e.version.len() > 0 {
-                add_providers(mut s, e)
+                let group = group_id(mut s, e.name)
+                add_providers(mut s, group, e)
                 let priority = if is_status && !e.installed { PRIORITY_NOT_INSTALLED } else { of_file }
-                add_version(mut s, file, e, priority, is_status && e.installed, named)
+                add_version(mut s, group, file, e, priority, is_status && e.installed, named)
             }
         }
     }
@@ -227,6 +231,9 @@ fn from_highest(versions: Vec<Seen>) -> Vec<u64> {
 // Rule 17: the index in the list of the candidate, or nothing when no version may be chosen.
 // An installed version blocks the lower ones also when it is not the best one itself.
 pub fn candidate(versions: Vec<Seen>) -> Option<u64> {
+    if versions.len() == 1 {
+        return if versions[0].priority > UNUSABLE_PRIORITY { .Some(0) } else { .None }
+    }
     let best: i64 = NO_BEST_PRIORITY
     let chosen: Option<u64> = .None
     let below_installed = false
