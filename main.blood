@@ -35,10 +35,13 @@ fn print_search(patterns: Vec<Pattern>) -> u8 needs { std.sys.Fs, std.sys.Stdio,
     let files = index_files(read_sources(APT_ETC)?, arches.clone(), APT_LISTS)?
     let pins = read_pins(APT_ETC)?
     let s = new_store(arches)
+    let wanted: Vec<Qualified> = []
     for i in 0..files.len() {
         let scanned = read_scan(files[i].path.clone())?
+        for q in scanned.qualified.clone() { wanted.push(q.clone()) }
         add_scan(mut s, i, files[i].clone(), move scanned, pins)
     }
+    add_qualified(mut s, wanted)
     let choices = choose(s, patterns)
     let out = std.bytes.Bytes.new()
     print_matches(s, files, choices, patterns, mut out)?

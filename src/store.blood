@@ -96,6 +96,73 @@ fn add_version(mut s: Store, file: u64, e: Entry, priority: i64, current: bool, 
     }
 }
 
+// Rule 19: the names of a Provides field, each cut at `(` and trimmed; empty pieces are left out.
+fn provided_names(provides: str) -> Vec<str> {
+    let names: Vec<str> = []
+    for piece in provides.split(",") {
+        let parts = piece.split("(")
+        let head = parts[0].trim().clone()
+        if head.len() > 0 { names.push(head) }
+    }
+    names
+}
+
+// Rule 19: the package in `provider` is a provider of one (name, architecture) pair.
+fn add_provider(mut s: Store, provider: u64, name: str, arch: str) {
+    let group = group_id(mut s, name)
+    if slot_of(s, group, arch) is .Some(slot) { s.providers[slot].push(provider) }
+}
+
+// Rule 19: one name of a Provides field; `T:A` and `T:any` have their own forms, a plain `T` follows Multi-Arch.
+fn add_provided(mut s: Store, provider: u64, e: Entry, provided: str) {
+    let parts = provided.split(":")
+    let name = parts[0].trim().clone()
+    if name == e.name { return }
+    if parts.len() == 2 {
+        let arch = parts[1].trim().clone()
+        if arch == ANY_ARCH {
+            let any_name = "$name:any"
+            add_provider(mut s, provider, any_name, ANY_ARCH)
+        } else {
+            add_provider(mut s, provider, name, arch)
+        }
+    } else if parts.len() == 1 {
+        if e.multi_arch == MultiArch.Foreign {
+            for i in 0..s.arches.len() {
+                let arch = s.arches[i].clone()
+                add_provider(mut s, provider, name, arch)
+            }
+        } else {
+            add_provider(mut s, provider, name, e.arch)
+        }
+    }
+}
+
+// Rule 19: the record of package P = (N, B) is a provider of what it offers; the list files come in order.
+fn add_providers(mut s: Store, e: Entry) {
+    let own = group_id(mut s, e.name)
+    if slot_of(s, own, e.arch) is .Some(provider) {
+        if e.multi_arch == MultiArch.Foreign {
+            for i in 0..s.arches.len() {
+                let arch = s.arches[i].clone()
+                if arch != e.arch { add_provider(mut s, provider, e.name, arch) }
+            }
+        }
+        if e.multi_arch == MultiArch.Allowed {
+            let own_any = "${e.name}:any"
+            add_provider(mut s, provider, own_any, ANY_ARCH)
+        }
+        for provided in provided_names(e.provides) {
+            let plain = provided.split(":").len() == 1
+            if e.multi_arch == MultiArch.Allowed && plain {
+                let plain_any = "$provided:any"
+                add_provider(mut s, provider, plain_any, ANY_ARCH)
+            }
+            add_provided(mut s, provider, e, provided)
+        }
+    }
+}
+
 // Rules 13 to 15 for the records of one file; the files come in the order of rule 9.
 pub fn add_scan(mut s: Store, file: u64, index: IndexFile, move scanned: Scan, pins: Vec<Pin>) {
     let is_status = index.kind == Kind.Status
@@ -105,9 +172,39 @@ pub fn add_scan(mut s: Store, file: u64, index: IndexFile, move scanned: Scan, p
         if e.name.len() == 0 { continue }
         if index.kind == Kind.Translation {
             add_translation(mut s, file, e)
-        } else if e.version.len() > 0 {
-            let priority = if is_status && !e.installed { PRIORITY_NOT_INSTALLED } else { of_file }
-            add_version(mut s, file, e, priority, is_status && e.installed, named)
+        } else {
+            add_providers(mut s, e)
+            if e.version.len() > 0 {
+                let priority = if is_status && !e.installed { PRIORITY_NOT_INSTALLED } else { of_file }
+                add_version(mut s, file, e, priority, is_status && e.installed, named)
+            }
+        }
+    }
+}
+
+// Rule 19: the packages that stand for `name:arch` after all files: the package itself when it has a version, then its providers.
+fn qualified_providers(s: Store, name: str, arch: str) -> Vec<u64> {
+    let result: Vec<u64> = []
+    if s.ids.lookup(name) is .Some(group) {
+        if slot_of(s, group, arch) is .Some(slot) {
+            if s.slots[slot].len() > 0 { result.push(slot) }
+            for i in 0..s.providers[slot].len() {
+                result.push(s.providers[slot][i])
+            }
+        }
+    }
+    result
+}
+
+// Rule 19, last point: each `T:A` of a dependency field gets the packages of (T, A) as providers, once after all files.
+pub fn add_qualified(mut s: Store, wanted: Vec<Qualified>) {
+    for q in wanted {
+        let found = qualified_providers(s, q.name, q.arch)
+        if found.len() == 0 { continue }
+        let qualified_name = "${q.name}:${q.arch}"
+        let group = group_id(mut s, qualified_name)
+        if slot_of(s, group, ANY_ARCH) is .Some(slot) {
+            for p in found { s.providers[slot].push(p) }
         }
     }
 }

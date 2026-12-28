@@ -42,7 +42,38 @@ fn open_words(words: Vec<bool>) -> Vec<u64> {
     [i for i in 0..words.len() if !words[i]]
 }
 
+// Rule 22: a provider with a description gives its group the place; a group that has one keeps it.
+fn pass_one(s: Store, group: u64, provider: u64, mut marks: Vec<Mark>) {
+    let stride = s.arches.len() + 1
+    if place_of(s, provider) is .Some(place) {
+        let target = provider / stride
+        if marks[target].place is .None { marks[target].place = .Some(place) }
+        for w in 0..marks[group].words.len() {
+            if marks[group].words[w] { marks[target].words[w] = true }
+        }
+    }
+}
+
+fn any_marked(words: Vec<bool>) -> bool {
+    for w in 0..words.len() {
+        if words[w] { return true }
+    }
+    false
+}
+
+// Rule 22: the providers of the main package get the marks of the group, the last added first.
+fn pass_to_providers(s: Store, group: u64, mut marks: Vec<Mark>) {
+    if main_slot(s, group) is .Some(main) {
+        let at = s.providers[main].len()
+        while at > 0 {
+            at = at - 1
+            pass_one(s, group, s.providers[main][at], mut marks)
+        }
+    }
+}
+
 // Rule 21: marks the words found in the name; the place is set even when no word is marked.
+// Rule 22 follows only when a word of the group is marked.
 fn visit_group(s: Store, group: u64, patterns: Vec<Pattern>, mut marks: Vec<Mark>) needs { Posix } {
     let open = open_words(marks[group].words)
     if open.len() == 0 { return }
@@ -53,6 +84,7 @@ fn visit_group(s: Store, group: u64, patterns: Vec<Pattern>, mut marks: Vec<Mark
     if main_slot(s, group) is .Some(slot) {
         if place_of(s, slot) is .Some(place) { marks[group].place = .Some(place) }
     }
+    if any_marked(marks[group].words.clone()) { pass_to_providers(s, group, mut marks) }
 }
 
 fn sort_choices(s: Store, mut choices: Vec<Choice>) {

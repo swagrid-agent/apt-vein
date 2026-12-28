@@ -69,3 +69,36 @@ test "translated description is read before the plain one" {
     let r = description_at(data, 0)
     assert std.text.from_utf8_lossy(data[r.start..r.end]) == "short\n more"
 }
+
+test "mawk that provides awk is marked for the word awk" {
+    provide { Posix } {
+        let s = two_arches()
+        add(mut s, 0, list_of(Kind.Packages, false), "Package: mawk\nVersion: 1\nArchitecture: amd64\nProvides: awk\nDescription: interpreter\n", no_pins())
+        let choices = choices_for(s, ["^awk$"])
+        let none: Vec<u64> = []
+        assert [s.names[c.group].clone() for c in choices] == ["mawk"]
+        assert choices[0].open == none
+    }
+}
+
+test "a later group passes its marks to its providers" {
+    provide { Posix } {
+        let s = two_arches()
+        add(mut s, 0, list_of(Kind.Packages, false), "Package: vim\nVersion: 1\nArchitecture: amd64\nProvides: nano\nDescription: v\n\nPackage: nano\nVersion: 1\nArchitecture: amd64\nDescription: n\n", no_pins())
+        let choices = choices_for(s, ["^na"])
+        let none: Vec<u64> = []
+        assert [s.names[c.group].clone() for c in choices] == ["vim", "nano"]
+        assert choices[0].open == none
+        assert choices[1].open == none
+    }
+}
+
+test "a group that came earlier does not pass its marks on again" {
+    provide { Posix } {
+        let s = two_arches()
+        add(mut s, 0, list_of(Kind.Packages, false), "Package: vim\nVersion: 1\nArchitecture: amd64\nProvides: nano\nDescription: v\n\nPackage: nano\nVersion: 1\nArchitecture: amd64\nDescription: n\n\nPackage: x\nVersion: 1\nArchitecture: amd64\nProvides: vim\nDescription: x\n", no_pins())
+        let choices = choices_for(s, ["^na"])
+        assert [s.names[c.group].clone() for c in choices] == ["vim", "nano", "x"]
+        assert choices[2].open == [0]
+    }
+}
