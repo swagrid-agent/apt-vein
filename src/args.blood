@@ -1,0 +1,22 @@
+namespace apt_vein
+
+pub enum Request { Words { words: Vec<str> }, BadOption { option: str } }
+
+pub fn parse_args(args: Vec<str>) -> Request {
+    let words: Vec<str> = []
+    let ended = false
+    for arg in args {
+        if ended {
+            words.push(arg.clone())
+        } else if arg == "--" {
+            ended = true
+        } else if arg == "-" {
+            continue
+        } else if arg.starts_with("-") {
+            return .BadOption { option: arg.clone() }
+        } else {
+            words.push(arg.clone())
+        }
+    }
+    .Words { words: words }
+}

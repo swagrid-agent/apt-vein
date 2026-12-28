@@ -1,13 +1,25 @@
 namespace apt_vein
 
-pub fn greet() -> str {
-    "hello from apt_vein\n"
+fn run(args: Vec<str>) -> u8 needs { std.sys.Stdio } {
+    match parse_args(args) {
+        .BadOption { option: o } => {
+            std.sys.Stdio.eprintln("apt-vein: option not supported: $o")
+            100
+        },
+        .Words { words: w } => {
+            if w.len() == 0 {
+                std.sys.Stdio.eprintln("E: You must give at least one search pattern")
+                100
+            } else {
+                0
+            }
+        },
+    }
 }
 
-pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_out(greet())?
-}
-
-test "greets" {
-    assert greet() == "hello from apt_vein\n"
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        run(args)
+    }
 }

@@ -1,0 +1,42 @@
+namespace apt_vein
+
+fn describe(r: Request) -> str {
+    match r {
+        .BadOption { option: o } => "bad:$o",
+        .Words { words: w } => {
+            let text = "words:"
+            for x in w {
+                text = "$text$x;"
+            }
+            text
+        },
+    }
+}
+
+test "one word" {
+    assert describe(parse_args(["vim"])) == "words:vim;"
+}
+
+test "no arguments give no words" {
+    assert describe(parse_args([])) == "words:"
+}
+
+test "a lone dash is ignored" {
+    assert describe(parse_args(["-"])) == "words:"
+}
+
+test "a lone double dash is dropped" {
+    assert describe(parse_args(["--"])) == "words:"
+}
+
+test "after double dash every argument is a word" {
+    assert describe(parse_args(["--", "-dev", "--"])) == "words:-dev;--;"
+}
+
+test "double dash in the middle" {
+    assert describe(parse_args(["vim", "--", "nano"])) == "words:vim;nano;"
+}
+
+test "bad option" {
+    assert describe(parse_args(["vim", "-x"])) == "bad:-x"
+}
