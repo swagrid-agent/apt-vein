@@ -1,0 +1,76 @@
+namespace apt_vein
+
+fn release_with(origin: str, suite: str, codename: str, not_automatic: bool, but_upgrades: bool) -> Release {
+    Release { origin: origin.clone(), label: "", suite: suite.clone(), codename: codename.clone(), version: "", not_automatic: not_automatic, but_upgrades: but_upgrades }
+}
+
+fn packages_file(site: str, component: str, release: Release) -> IndexFile {
+    IndexFile { path: "list", kind: Kind.Packages, arch: "amd64", component: component.clone(), site: site.clone(), release: release.clone() }
+}
+
+fn status_index_file() -> IndexFile {
+    IndexFile { path: "/var/lib/dpkg/status", kind: Kind.Status, arch: "", component: "", site: "", release: release_with("", "", "", false, false) }
+}
+
+fn no_pins() -> Vec<Pin> {
+    let pins: Vec<Pin> = []
+    pins
+}
+
+fn priority_is(file: IndexFile, expected: i64) -> bool {
+    file_priority(file, no_pins()) == expected
+}
+
+test "pin with release a=* gives priority -10 and fits any suite" {
+    let pins = parse_pins(b"Package: snapd\nPin: release a=*\nPin-Priority: -10\n")
+    assert pins.len() == 1
+    let expected: i64 = -10
+    assert pins[0].priority == expected
+    assert matches_file(pins[0].clone(), packages_file("h", "main", release_with("O", "anything", "", false, false)))
+}
+
+test "comment line above Package changes nothing" {
+    let pins = parse_pins(b"# note\nPackage: snapd\nPin: release a=*\nPin-Priority: -10\n")
+    assert pins.len() == 1
+    let expected: i64 = -10
+    assert pins[0].priority == expected
+}
+
+test "release o=linuxmint,c=upstream fits component upstream and not main" {
+    let pins = parse_pins(b"Package: *\nPin: release o=linuxmint,c=upstream\nPin-Priority: 700\n")
+    let release = release_with("linuxmint", "zena", "", false, false)
+    assert matches_file(pins[0].clone(), packages_file("packages.linuxmint.com", "upstream", release.clone()))
+    assert !matches_file(pins[0].clone(), packages_file("packages.linuxmint.com", "main", release))
+}
+
+test "origin with quotes and origin without quotes fit the site" {
+    let quoted = parse_pins(b"Package: *\nPin: origin \"h\"\nPin-Priority: 700\n")
+    let plain = parse_pins(b"Package: *\nPin: origin h\nPin-Priority: 700\n")
+    let release = release_with("O", "s", "", false, false)
+    assert matches_file(quoted[0].clone(), packages_file("h", "main", release.clone()))
+    assert matches_file(plain[0].clone(), packages_file("h", "main", release))
+}
+
+test "file priorities are 500, 100 for backports, 1 for NotAutomatic only and 100 for status" {
+    assert priority_is(packages_file("h", "main", release_with("O", "s", "", false, false)), 500)
+    assert priority_is(packages_file("h", "main", release_with("Ubuntu", "noble-backports", "noble", true, true)), 100)
+    assert priority_is(packages_file("h", "main", release_with("O", "s", "", true, false)), 1)
+    assert priority_is(status_index_file(), 100)
+}
+
+test "the first pin for star that fits wins" {
+    let pins = parse_pins(b"Package: *\nPin: origin h\nPin-Priority: 700\n\nPackage: *\nPin: origin h\nPin-Priority: 300\n")
+    let file = packages_file("h", "main", release_with("O", "s", "", false, false))
+    let expected: i64 = 700
+    assert file_priority(file, pins) == expected
+}
+
+test "a pin for snapd does not change the file priority" {
+    let pins = parse_pins(b"Package: snapd\nPin: release a=*\nPin-Priority: 999\n")
+    assert file_priority(packages_file("h", "main", release_with("O", "s", "", false, false)), pins) == 500
+}
+
+test "a pin with a wrong number is ignored" {
+    let pins = parse_pins(b"Package: *\nPin: origin h\nPin-Priority: high\n")
+    assert pins.len() == 0
+}

@@ -1,0 +1,174 @@
+namespace apt_vein
+
+@derive(Copy, Eq)
+pub enum PinKind { Release, Origin, Version }
+
+pub struct Pin { names: Vec<str>, kind: PinKind, data: str, priority: i64 }
+
+const PREFERENCES_DIR: str = "preferences.d"
+const PREFERENCES_FILE: str = "preferences"
+const PRIORITY_STATUS: i64 = 100
+const PRIORITY_DEFAULT: i64 = 500
+const PRIORITY_NOT_AUTOMATIC: i64 = 1
+const PRIORITY_AUTOMATIC_UPGRADES: i64 = 100
+const STATUS_SUITE: str = "now"
+const ANY_PACKAGE: str = "*"
+
+// The text of one field of a record, trimmed; "" when the field is missing.
+fn field_text(data: [u8], record: Range, name: str) -> str {
+    if field(data, record, name) is .Some(at) {
+        return std.text.from_utf8_lossy(data[at.start..at.end]).trim().clone()
+    }
+    ""
+}
+
+fn pin_kind(word: str) -> Option<PinKind> {
+    if word == "release" { return .Some(PinKind.Release) }
+    if word == "origin" { return .Some(PinKind.Origin) }
+    if word == "version" { return .Some(PinKind.Version) }
+    .None
+}
+
+// The text after the kind word, without surrounding quotes.
+fn pin_data(rule: str, kind_word: str) -> str {
+    let rest = rule[kind_word.len()..].trim().clone()
+    if rest.len() >= 2 && rest.starts_with("\"") && rest.ends_with("\"") {
+        return rest[1..rest.len() - 1].clone()
+    }
+    rest
+}
+
+fn priority_of(text: str) -> Option<i64> {
+    try { Option.Some(std.num.parse_i64(text)?) } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None }
+}
+
+fn pin_of(data: [u8], record: Range) -> Option<Pin> {
+    let names = split_words(field_text(data, record, "Package"))
+    let rule = field_text(data, record, "Pin")
+    let words = split_words(rule.clone())
+    if names.len() == 0 || words.len() == 0 { return .None }
+    let kind = match pin_kind(words[0].clone()) { .Some(k) => k, .None => return .None }
+    let priority = match priority_of(field_text(data, record, "Pin-Priority")) { .Some(p) => p, .None => return .None }
+    .Some(Pin { names: names, kind: kind, data: pin_data(rule, words[0].clone()), priority: priority })
+}
+
+pub fn parse_pins(data: [u8]) -> Vec<Pin> {
+    let pins: Vec<Pin> = []
+    let from: u64 = 0
+    while next_record(data, from) is .Some(record) {
+        if pin_of(data, record) is .Some(pin) { pins.push(pin) }
+        from = record.end
+    }
+    pins
+}
+
+fn read_pin_file(path: str) -> Vec<Pin> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let none: Vec<Pin> = []
+    if !std.sys.Fs.exists(path)? { return none }
+    let data = std.sys.Fs.read(path)?
+    parse_pins(data)
+}
+
+// Rule 10: the pins of preferences.d first (sorted), then those of preferences.
+pub fn read_pins(etc: str) -> Vec<Pin> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let pins: Vec<Pin> = []
+    let folder = std.path.join(etc, PREFERENCES_DIR)
+    for path in part_files(folder, ["pref", ""])? {
+        for pin in read_pin_file(path.clone())? { pins.push(pin.clone()) }
+    }
+    for pin in read_pin_file(std.path.join(etc, PREFERENCES_FILE))? { pins.push(pin.clone()) }
+    pins
+}
+
+// The value of one release piece for a file; "" when the file does not have it.
+fn release_value(key: str, file: IndexFile) -> str {
+    if key == "o" { return file.release.origin.clone() }
+    if key == "l" { return file.release.label.clone() }
+    if key == "a" { return suite_of(file) }
+    if key == "n" { return file.release.codename.clone() }
+    if key == "v" { return file.release.version.clone() }
+    if key == "c" { return file.component.clone() }
+    if key == "b" { return file.arch.clone() }
+    ""
+}
+
+// The suite of a file; the status file has only the suite "now".
+fn suite_of(file: IndexFile) -> str {
+    if file.kind == Kind.Status { return STATUS_SUITE }
+    file.release.suite.clone()
+}
+
+// A missing value never fits; otherwise the pattern is compared with `*` and `?`.
+fn fits_value(pattern: str, value: str) -> bool {
+    value.len() > 0 && glob_match(pattern, value)
+}
+
+fn is_digit_start(text: str) -> bool {
+    let first = text.byte(0)
+    first >= 48 && first <= 57
+}
+
+// A piece without `=` must equal the version (when it begins with a digit), else the suite or the codename.
+fn bare_piece_fits(piece: str, file: IndexFile) -> bool {
+    if is_digit_start(piece.clone()) { return fits_value(piece.clone(), file.release.version.clone()) }
+    fits_value(piece.clone(), suite_of(file.clone())) || fits_value(piece, file.release.codename.clone())
+}
+
+fn keyed_piece_fits(piece: str, file: IndexFile) -> bool {
+    let parts = piece.split("=")
+    if parts.len() != 2 { return false }
+    fits_value(parts[1].clone(), release_value(parts[0].clone(), file))
+}
+
+fn release_piece_fits(piece: str, file: IndexFile) -> bool {
+    if piece.contains("=") { return keyed_piece_fits(piece, file) }
+    bare_piece_fits(piece, file)
+}
+
+fn pieces_fit(pieces: Vec<str>, at: u64, file: IndexFile) -> bool {
+    if at >= pieces.len() { return true }
+    if !release_piece_fits(pieces[at].trim().clone(), file.clone()) { return false }
+    pieces_fit(pieces, at + 1, file)
+}
+
+fn release_fits(data: str, file: IndexFile) -> bool {
+    pieces_fit(data.split(","), 0, file)
+}
+
+// An origin pin fits the host of the URI; the status file has no host.
+fn origin_fits(host: str, file: IndexFile) -> bool {
+    if file.kind == Kind.Status { return false }
+    host.len() > 0 && host == file.site
+}
+
+// Rule 11.
+pub fn matches_file(pin: Pin, file: IndexFile) -> bool {
+    match pin.kind {
+        .Origin => origin_fits(pin.data, file),
+        .Release => release_fits(pin.data, file),
+        .Version => false,
+    }
+}
+
+// Rule 12, without the pins: the default priority of a file.
+fn default_priority(file: IndexFile) -> i64 {
+    if file.kind == Kind.Status { return PRIORITY_STATUS }
+    if !file.release.not_automatic { return PRIORITY_DEFAULT }
+    if file.release.but_upgrades { return PRIORITY_AUTOMATIC_UPGRADES }
+    PRIORITY_NOT_AUTOMATIC
+}
+
+// Rule 12: the first pin for `*` that fits the file, else the default priority.
+pub fn file_priority(file: IndexFile, pins: Vec<Pin>) -> i64 {
+    match first_star_priority(pins, 0, file.clone()) {
+        .Some(priority) => priority,
+        .None => default_priority(file),
+    }
+}
+
+fn first_star_priority(pins: Vec<Pin>, at: u64, file: IndexFile) -> Option<i64> {
+    if at >= pins.len() { return .None }
+    let pin = pins[at].clone()
+    if pin.names.contains(ANY_PACKAGE) && matches_file(pin.clone(), file.clone()) { return .Some(pin.priority) }
+    first_star_priority(pins, at + 1, file)
+}
