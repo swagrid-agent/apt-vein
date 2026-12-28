@@ -1,0 +1,60 @@
+namespace apt_find
+
+pub struct Query {
+    words: Vec<Vec<u8>>,
+}
+
+pub fn prepare(words: Vec<str>) -> Query fails { std.Malformed } {
+    if words.is_empty() { fail std.Malformed { at: 0u64 } }
+    let out: Vec<Vec<u8>> = []
+    for w in words {
+        if w.is_empty() { fail std.Malformed { at: 0u64 } }
+        out.push(std.bytes.of_str(w))
+    }
+    Query { words: out }
+}
+
+pub fn matches(query: Query, name: [u8], text: [u8]) -> bool {
+    for word in query.words {
+        if !word_in(name, word) && !word_in(text, word) { return false }
+    }
+    true
+}
+
+pub fn may_match(query: Query, block: [u8]) -> bool {
+    for word in query.words {
+        if !word_in(block, word) { return false }
+    }
+    true
+}
+
+fn eq_ci(a: u8, b: u8) -> bool {
+    let la = if a >= 65 && a <= 90 { a + 32 } else { a }
+    let lb = if b >= 65 && b <= 90 { b + 32 } else { b }
+    la == lb
+}
+
+fn word_in(haystack: [u8], word: [u8]) -> bool {
+    let n = haystack.len()
+    let m = word.len()
+    if m == 0 { return true }
+    if m > n { return false }
+    let first = word[0]
+    let alt = if first >= 65 && first <= 90 { first + 32 } else if first >= 97 && first <= 122 { first - 32 } else { first }
+    let pos: u64 = 0
+    while pos <= n - m {
+        let hit = std.bytes.find_byte(haystack, pos, n, first)
+        let hit2 = if alt == first { n } else { std.bytes.find_byte(haystack, pos, n, alt) }
+        let at = if hit < hit2 { hit } else { hit2 }
+        if at == n || at > n - m { return false }
+        let ok = true
+        let j: u64 = 0
+        while j < m {
+            if !eq_ci(haystack[at + j], word[j]) { ok = false; break }
+            j = j + 1
+        }
+        if ok { return true }
+        pos = at + 1
+    }
+    false
+}
