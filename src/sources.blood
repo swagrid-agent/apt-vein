@@ -1,0 +1,107 @@
+namespace apt_vein
+
+const HASH_BYTE: u8 = 35
+const OPEN_BYTE: u8 = 91
+const CLOSE_BYTE: u8 = 93
+const NEWLINE_BYTE: u8 = 10
+const COMMA_BYTE: u8 = 44
+
+pub struct Source { uri: str, suite: str, components: Vec<str>, arches: Vec<str> }
+
+fn split_on(text: str, sep: u8) -> Vec<str> {
+    let parts: Vec<str> = []
+    let data = std.bytes.of_str(text)
+    let start: u64 = 0
+    while start <= data.len() {
+        let end = std.bytes.find_byte(data, start, data.len(), sep)
+        if end > start { parts.push(text[start..end].clone()) }
+        start = end + 1
+    }
+    parts
+}
+
+fn arch_values(options: str) -> Vec<str> {
+    let arches: Vec<str> = []
+    for option in split_words(options) {
+        if option.starts_with("arch=") {
+            let value = option[5..].clone()
+            for arch in split_on(value, COMMA_BYTE) { arches.push(arch.clone()) }
+        }
+    }
+    arches
+}
+
+fn list_line(raw: str) -> Option<Source> {
+    let raw_bytes = std.bytes.of_str(raw)
+    let hash = std.bytes.find_byte(raw_bytes, 0, raw_bytes.len(), HASH_BYTE)
+    let body = raw[0..hash]
+    let body_bytes = std.bytes.of_str(body)
+    let open = std.bytes.find_byte(body_bytes, 0, body_bytes.len(), OPEN_BYTE)
+    let close = std.bytes.find_byte(body_bytes, open, body_bytes.len(), CLOSE_BYTE)
+    let has_block = close < body_bytes.len()
+    let after_from = if has_block { close + 1 } else { body_bytes.len() }
+    let options = if has_block { body[open + 1..close] } else { "" }
+    let words: Vec<str> = split_words(body[0..open])
+    let tail = body[after_from..].clone()
+    for word in split_words(tail) { words.push(word.clone()) }
+    if words.len() < 3 || words[0] != "deb" { return .None }
+    let components: Vec<str> = []
+    for i in 3..words.len() { components.push(words[i].clone()) }
+    .Some(Source { uri: words[1].clone(), suite: words[2].clone(), components: components, arches: arch_values(options) })
+}
+
+pub fn parse_list(text: str) -> Vec<Source> {
+    let sources: Vec<Source> = []
+    let data = std.bytes.of_str(text)
+    let start: u64 = 0
+    while start < data.len() {
+        let end = std.bytes.find_byte(data, start, data.len(), NEWLINE_BYTE)
+        if list_line(text[start..end]) is .Some(source) { sources.push(source) }
+        start = end + 1
+    }
+    sources
+}
+
+fn value_text(data: [u8], at: Range) -> str {
+    std.text.from_utf8_lossy(data[at.start..at.end])
+}
+
+fn words_of_field(data: [u8], record: Range, name: str) -> Vec<str> {
+    if field(data, record, name) is .Some(at) { return split_words(value_text(data, at)) }
+    let none: Vec<str> = []
+    none
+}
+
+fn is_enabled(data: [u8], record: Range) -> bool {
+    let words = words_of_field(data, record, "Enabled")
+    if words.len() == 0 { return true }
+    let value = words[0].lower()
+    let disabled: Vec<str> = ["no", "false", "0", "off", "without", "disable"]
+    !disabled.contains(value)
+}
+
+fn record_sources(data: [u8], record: Range) -> Vec<Source> {
+    let sources: Vec<Source> = []
+    let types = words_of_field(data, record, "Types")
+    if !types.contains("deb") || !is_enabled(data, record) { return sources }
+    let uris = words_of_field(data, record, "URIs")
+    let suites = words_of_field(data, record, "Suites")
+    let components = words_of_field(data, record, "Components")
+    let arches = words_of_field(data, record, "Architectures")
+    for u in 0..uris.len() {
+        for s in 0..suites.len() {
+            sources.push(Source { uri: uris[u].clone(), suite: suites[s].clone(), components: components.clone(), arches: arches.clone() })
+        }
+    }
+    sources
+}
+
+pub fn parse_deb822(data: [u8]) -> Vec<Source> {
+    let sources: Vec<Source> = []
+    let from: u64 = 0
+    while next_record(data, from) is .Some(record) {
+        for source in record_sources(data, record) { sources.push(source.clone()) }
+        from = record.end
+    }
+    sources
+}

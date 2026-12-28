@@ -1,0 +1,80 @@
+namespace apt_vein
+
+test "docker line gives one source with arch amd64" {
+    let s = parse_list("deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian trixie stable\n")
+    assert s.len() == 1
+    assert s[0].uri == "https://download.docker.com/linux/debian"
+    assert s[0].suite == "trixie"
+    assert s[0].components.len() == 1
+    assert s[0].components[0] == "stable"
+    assert s[0].arches.len() == 1
+    assert s[0].arches[0] == "amd64"
+}
+
+test "linuxmint line has no arch and four components" {
+    let s = parse_list("deb http://packages.linuxmint.com zena main upstream import backport #id:linuxmint_main\n")
+    assert s.len() == 1
+    assert s[0].arches.len() == 0
+    assert s[0].components.len() == 4
+    assert s[0].components[3] == "backport"
+}
+
+test "commented deb line gives nothing" {
+    assert parse_list("# deb http://x y z").len() == 0
+}
+
+test "deb-src line gives nothing" {
+    assert parse_list("deb-src http://x y z").len() == 0
+}
+
+test "empty text gives nothing" {
+    assert parse_list("").len() == 0
+}
+
+test "bracket with several options gives the arch list" {
+    let s = parse_list("deb [ arch=i386,amd64 lang=en ] http://x/ s c")
+    assert s.len() == 1
+    assert s[0].arches.len() == 2
+    assert s[0].arches[0] == "i386"
+    assert s[0].arches[1] == "amd64"
+}
+
+test "deb822 paragraph gives the nodesource source" {
+    let data = b"Types: deb\nURIs: https://deb.nodesource.com/node_24.x\nSuites: nodistro\nComponents: main\nArchitectures: amd64\n"
+    let s = parse_deb822(data)
+    assert s.len() == 1
+    assert s[0].uri == "https://deb.nodesource.com/node_24.x"
+    assert s[0].suite == "nodistro"
+    assert s[0].arches[0] == "amd64"
+}
+
+test "deb822 paragraph with Enabled no gives nothing" {
+    let data = b"Types: deb\nURIs: http://x\nSuites: s\nComponents: main\nEnabled: no\n"
+    assert parse_deb822(data).len() == 0
+}
+
+test "deb822 types with two uris and two suites keep the order" {
+    let data = b"Types: deb deb-src\nURIs: http://u1 http://u2\nSuites: s1 s2\nComponents: main\n"
+    let s = parse_deb822(data)
+    assert s.len() == 4
+    assert s[0].uri == "http://u1"
+    assert s[0].suite == "s1"
+    assert s[1].uri == "http://u1"
+    assert s[1].suite == "s2"
+    assert s[2].uri == "http://u2"
+    assert s[2].suite == "s1"
+    assert s[3].uri == "http://u2"
+    assert s[3].suite == "s2"
+}
+
+test "deb822 continued components give two components" {
+    let data = b"Types: deb\nURIs: http://x\nSuites: s\nComponents: main\n universe\n"
+    let s = parse_deb822(data)
+    assert s.len() == 1
+    assert s[0].components.len() == 2
+    assert s[0].components[1] == "universe"
+}
+
+test "deb822 empty data gives nothing" {
+    assert parse_deb822(b"").len() == 0
+}
