@@ -1,0 +1,140 @@
+namespace apt_find
+
+test "score_empty_words" {
+    assert score("vim", "", []) == 0
+}
+
+test "score_name_is_word" {
+    assert score("vim", "", ["vim"]) == 0
+    assert score("VIM", "", ["vim"]) == 0
+}
+
+test "score_name_begins_with_boundary" {
+    assert score("vim-gtk3", "", ["vim"]) == 1
+    assert score("vim+qt", "", ["vim"]) == 1
+    assert score("vim.qt", "", ["vim"]) == 1
+    assert score("vim_qt", "", ["vim"]) == 1
+    assert score("Vim-Gtk3", "", ["VIM"]) == 1
+}
+
+test "score_name_part_between_separators" {
+    assert score("neo-vim-qt", "", ["vim"]) == 2
+    assert score("my.vim.here", "", ["vim"]) == 2
+    assert score("one+two+vim", "", ["vim"]) == 2
+    assert score("a_vim_b", "", ["vim"]) == 2
+}
+
+test "score_name_begins_no_boundary" {
+    assert score("vimrc", "", ["vim"]) == 3
+    assert score("VIMR", "", ["vim"]) == 3
+}
+
+test "score_name_somewhere_else" {
+    assert score("xvim", "", ["vim"]) == 4
+    assert score("my vim here", "", ["vim"]) == 4
+}
+
+test "score_summary_whole_word" {
+    assert score("", "the vim editor", ["vim"]) == 6
+    assert score("", "vim is great", ["vim"]) == 6
+    assert score("", "editor vim.", ["vim"]) == 6
+    assert score("", "vim", ["vim"]) == 6
+}
+
+test "score_summary_inside_another" {
+    assert score("", "vimtutor", ["vim"]) == 8
+    assert score("", "novim", ["vim"]) == 8
+}
+
+test "score_name_wins_over_summary" {
+    assert score("xvim", "vim", ["vim"]) == 4
+}
+
+test "score_neither" {
+    assert score("", "nothing here", ["vim"]) == 12
+    assert score("emacs", "", ["vim"]) == 12
+}
+
+test "score_several_words" {
+    assert score("vim-gtk3", "text editor", ["vim", "editor"]) == 7
+    assert score("neo-vim-qt", "a vim editor", ["vim", "editor"]) == 8
+}
+
+test "score_one_letter_word" {
+    assert score("a-b", "", ["a"]) == 1
+    assert score("x-a-y", "", ["a"]) == 2
+}
+
+test "score_word_longer_than_name" {
+    assert score("vi", "", ["vim"]) == 12
+    assert score("a", "", ["ab"]) == 12
+}
+
+test "score_multi_byte_characters" {
+    assert score("vimü", "", ["vim"]) == 1
+    assert score("éclair", "", ["éclair"]) == 0
+    assert score("", "café au lait", ["café"]) == 6
+}
+
+test "score_equal_scores" {
+    assert score("vim", "", ["z"]) == 12
+    assert score("emacs", "", ["z"]) == 12
+    assert score("vim", "", ["z"]) == score("emacs", "", ["z"])
+}
+
+test "sort_by_score" {
+    let v = Vec.new<Hit>();
+    v.push(Hit { name: "b", summary: "", score: 2 });
+    v.push(Hit { name: "a", summary: "", score: 1 });
+    sort_hits(mut v);
+    assert v[0].name == "a";
+    assert v[0].score == 1;
+    assert v[1].name == "b";
+    assert v[1].score == 2;
+}
+
+test "sort_shorter_name_first" {
+    let v = Vec.new<Hit>();
+    v.push(Hit { name: "longer", summary: "", score: 1 });
+    v.push(Hit { name: "ab", summary: "", score: 1 });
+    sort_hits(mut v);
+    assert v[0].name == "ab";
+    assert v[1].name == "longer";
+}
+
+test "sort_name_by_bytes" {
+    let v = Vec.new<Hit>();
+    v.push(Hit { name: "b", summary: "", score: 1 });
+    v.push(Hit { name: "a", summary: "", score: 1 });
+    sort_hits(mut v);
+    assert v[0].name == "a";
+    assert v[1].name == "b";
+}
+
+test "sort_order_independent_of_input" {
+    let n: u32 = 1000;
+    let forward = Vec.new<Hit>();
+    let backward = Vec.new<Hit>();
+    let i: u32 = 0;
+    while i < n {
+        let s = "pkg";
+        std.text.push_u64(mut s, i.to_u64());
+        forward.push(Hit { name: s, summary: "", score: i % 4 });
+        i += 1;
+    }
+    i = n;
+    while i > 0 {
+        i -= 1;
+        let s = "pkg";
+        std.text.push_u64(mut s, i.to_u64());
+        backward.push(Hit { name: s, summary: "", score: i % 4 });
+    }
+    sort_hits(mut forward);
+    sort_hits(mut backward);
+    let k: u32 = 0;
+    while k < n {
+        assert forward[k].name == backward[k].name;
+        assert forward[k].score == backward[k].score;
+        k += 1;
+    }
+}

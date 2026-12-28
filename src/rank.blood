@@ -1,0 +1,143 @@
+namespace apt_find
+
+/// A search hit: a package name, its summary, and a rank score (smaller is better).
+pub struct Hit {
+    name: str,
+    summary: str,
+    score: u32,
+}
+
+/// Score one search word against a name and summary; smaller is better.
+pub fn score(name: str, summary: str, words: Vec<str>) -> u32 {
+    let total: u32 = 0;
+    for word in words {
+        total = total + word_score(name, summary, word);
+    }
+    total
+}
+
+/// Sort `hits` in place by score, then shorter name, then name by bytes.
+pub fn sort_hits(mut hits: Vec<Hit>) {
+    hits.sort_by({ (a, b) -> Ordering =>
+        if a.score != b.score {
+            if a.score < b.score { return Ordering.Less; }
+            return Ordering.Greater;
+        }
+        let la = a.name.len();
+        let lb = b.name.len();
+        if la != lb {
+            if la < lb { return Ordering.Less; }
+            return Ordering.Greater;
+        }
+        let i = 0;
+        while i < la {
+            let ca = a.name.byte(i);
+            let cb = b.name.byte(i);
+            if ca < cb { return Ordering.Less; }
+            if ca > cb { return Ordering.Greater; }
+            i += 1;
+        }
+        Ordering.Equal
+    })
+}
+
+fn lower_byte(b: u8) -> u8 {
+    if b >= 65 && b <= 90 { b + 32 } else { b }
+}
+
+fn is_alnum(b: u8) -> bool {
+    (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+}
+
+fn is_separator(b: u8) -> bool {
+    b == 45 || b == 43 || b == 46 || b == 95
+}
+
+fn bytes_eq_ci(a: str, b: str) -> bool {
+    if a.len() != b.len() { return false; }
+    let i = 0;
+    while i < a.len() {
+        if lower_byte(a.byte(i)) != lower_byte(b.byte(i)) { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn starts_with_ci(s: str, prefix: str) -> bool {
+    if prefix.len() > s.len() { return false; }
+    let i = 0;
+    while i < prefix.len() {
+        if lower_byte(s.byte(i)) != lower_byte(prefix.byte(i)) { return false; }
+        i += 1;
+    }
+    true
+}
+
+/// Index of the first case-insensitive occurrence of `needle` in `haystack` at or
+/// after `from`, or `haystack.len()` when there is none.
+fn find_ci(haystack: str, needle: str, from: u64) -> u64 {
+    let n = haystack.len();
+    let w = needle.len();
+    if w == 0 { return from; }
+    let i = from;
+    while i + w <= n {
+        let j = 0;
+        while j < w {
+            if lower_byte(haystack.byte(i + j)) != lower_byte(needle.byte(j)) { break; }
+            j += 1;
+        }
+        if j == w { return i; }
+        i += 1;
+    }
+    n
+}
+
+fn name_part_eq(name: str, word: str) -> bool {
+    let n = name.len();
+    let i = 0;
+    while i < n {
+        while i < n && is_separator(name.byte(i)) { i += 1; }
+        let start = i;
+        while i < n && !is_separator(name.byte(i)) { i += 1; }
+        let end = i;
+        if end > start && bytes_eq_ci(name[start..end], word) { return true; }
+    }
+    false
+}
+
+fn summary_whole_word(summary: str, word: str) -> bool {
+    let n = summary.len();
+    let w = word.len();
+    if w == 0 { return false; }
+    let i = find_ci(summary, word, 0);
+    while i < n {
+        let before_ok = i == 0 || !is_alnum(summary.byte(i - 1));
+        let after_ok = (i + w) == n || !is_alnum(summary.byte(i + w));
+        if before_ok && after_ok { return true; }
+        let nxt = find_ci(summary, word, i + 1);
+        if nxt == n { return false; }
+        i = nxt;
+    }
+    false
+}
+
+fn word_score(name: str, summary: str, word: str) -> u32 {
+    // 0: the name is the word
+    if name.len() == word.len() && bytes_eq_ci(name, word) { return 0; }
+    // 1: the name begins with the word and the next character is not a letter or digit
+    if starts_with_ci(name, word) && word.len() < name.len() {
+        if !is_alnum(name.byte(word.len())) { return 1; }
+    }
+    // 2: a part of the name between '-', '+', '.' or '_' is the word
+    if name_part_eq(name, word) { return 2; }
+    // 3: the name begins with the word
+    if starts_with_ci(name, word) { return 3; }
+    // 4: the word stands somewhere else in the name
+    if find_ci(name, word, 0) < name.len() { return 4; }
+    // 6: the summary holds the word as a whole word
+    if summary_whole_word(summary, word) { return 6; }
+    // 8: the summary holds the word inside another one
+    if find_ci(summary, word, 0) < summary.len() { return 8; }
+    // 12: the word is found neither in the name nor in the summary
+    12
+}
