@@ -1,0 +1,59 @@
+namespace apt_vein
+
+const VIM_AND_NANO: str = "Package: vim\nVersion: 1\nArchitecture: amd64\nDescription: an editor\n\nPackage: nano\nVersion: 1\nArchitecture: amd64\nDescription: a small editor\n"
+
+fn patterns_of(words: Vec<str>) -> Vec<Pattern> needs { Posix } {
+    let patterns: Vec<Pattern> = []
+    for word in words {
+        if compile(word) is .Some(p) { patterns.push(p.clone()) }
+    }
+    patterns
+}
+
+fn choices_for(s: Store, words: Vec<str>) -> Vec<Choice> needs { Posix } {
+    choose(s, patterns_of(words))
+}
+
+test "bucket has no case and overflow is cut" {
+    assert bucket("vim") == 41881
+    assert bucket("Vim") == 41881
+    assert bucket("nano") == 146633
+    assert bucket("g++:i386") == 164524
+}
+
+test "a group without a marked word still gets a choice" {
+    provide { Posix } {
+        let s = two_arches()
+        add(mut s, 0, list_of(Kind.Packages, false), VIM_AND_NANO, no_pins())
+        let choices = choices_for(s, ["^vi"])
+        let none: Vec<u64> = []
+        assert choices.len() == 2
+        assert s.names[choices[0].group] == "vim"
+        assert choices[0].place == Place { file: 0, at: 0 }
+        assert choices[0].open == none
+        assert s.names[choices[1].group] == "nano"
+        assert choices[1].open == [0]
+    }
+}
+
+test "choices follow the places, not the order of the buckets" {
+    provide { Posix } {
+        let s = two_arches()
+        add(mut s, 0, list_of(Kind.Packages, false), "Package: nano\nVersion: 1\nArchitecture: amd64\nDescription: d\n", no_pins())
+        add(mut s, 1, list_of(Kind.Packages, false), "Package: vim\nVersion: 1\nArchitecture: amd64\nDescription: d\n", no_pins())
+        let choices = choices_for(s, ["^vi", "an"])
+        assert [s.names[c.group].clone() for c in choices] == ["nano", "vim"]
+        assert choices[0].open == [0]
+        assert choices[1].open == [1]
+    }
+}
+
+test "a package without a candidate gives no choice" {
+    provide { Posix } {
+        let s = two_arches()
+        let pins = parse_pins(b"Package: vim\nPin: release a=*\nPin-Priority: -1\n")
+        add(mut s, 0, list_of(Kind.Packages, false), VIM_AND_NANO, pins)
+        let choices = choices_for(s, ["^vi"])
+        assert [s.names[c.group].clone() for c in choices] == ["nano"]
+    }
+}

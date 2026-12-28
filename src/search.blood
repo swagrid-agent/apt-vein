@@ -1,0 +1,80 @@
+namespace apt_vein
+
+pub struct Choice { place: Place, group: u64, open: Vec<u64> }
+
+// What the search knows about one group: its place and, for each word, whether it is marked.
+struct Mark { place: Option<Place>, words: Vec<bool> }
+
+@derive(Copy)
+struct Ranked { bucket: u32, group: u64 }
+
+const HASH_START: u32 = 5381
+const HASH_FACTOR: u32 = 33
+const BUCKETS: u32 = 196613
+
+// Rule 20: the place of a name in the hash table of the original.
+@overflow(wrap)
+pub fn bucket(name: str) -> u32 {
+    let h: u32 = HASH_START
+    for b in std.bytes.of_str(name) {
+        h = h * HASH_FACTOR + small(b).to_u32()
+    }
+    h % BUCKETS
+}
+
+fn small(b: u8) -> u8 { if b >= 65 && b <= 90 { b + 32 } else { b } }
+
+// Rule 20: the groups by bucket, then by length of the name, then by bytes.
+fn group_order(names: Vec<str>) -> Vec<u64> {
+    let ranked: Vec<Ranked> = [Ranked { bucket: bucket(names[i]), group: i } for i in 0..names.len()]
+    ranked.sort_by({ (a: Ranked, b: Ranked) -> Ordering =>
+        if a.bucket != b.bucket { return a.bucket.cmp(b.bucket) }
+        let left = names[a.group]
+        let right = names[b.group]
+        if left.len() != right.len() { return left.len().cmp(right.len()) }
+        std.bytes.cmp(left, right)
+    })
+    [r.group for r in ranked]
+}
+
+// The numbers of the words that are not marked.
+fn open_words(words: Vec<bool>) -> Vec<u64> {
+    [i for i in 0..words.len() if !words[i]]
+}
+
+// Rule 21: marks the words found in the name; the place is set even when no word is marked.
+fn visit_group(s: Store, group: u64, patterns: Vec<Pattern>, mut marks: Vec<Mark>) needs { Posix } {
+    let open = open_words(marks[group].words)
+    if open.len() == 0 { return }
+    let name = std.bytes.of_str(s.names[group])
+    for word in open {
+        if found(patterns[word], name) { marks[group].words[word] = true }
+    }
+    if main_slot(s, group) is .Some(slot) {
+        if place_of(s, slot) is .Some(place) { marks[group].place = .Some(place) }
+    }
+}
+
+fn sort_choices(s: Store, mut choices: Vec<Choice>) {
+    choices.sort_by({ (a: Choice, b: Choice) -> Ordering =>
+        if a.place.file != b.place.file { return a.place.file.cmp(b.place.file) }
+        if a.place.at != b.place.at { return a.place.at.cmp(b.place.at) }
+        std.bytes.cmp(s.names[a.group], s.names[b.group])
+    })
+}
+
+// Rules 21 and 23: every group with a place, in the order of the places; the texts are not read here.
+pub fn choose(s: Store, patterns: Vec<Pattern>) -> Vec<Choice> needs { Posix } {
+    let marks: Vec<Mark> = [Mark { place: .None, words: Vec.filled(patterns.len(), false) } for _ in 0..s.names.len()]
+    for group in group_order(s.names) {
+        visit_group(s, group, patterns, mut marks)
+    }
+    let choices: Vec<Choice> = []
+    for group in 0..marks.len() {
+        if marks[group].place is .Some(place) {
+            choices.push(Choice { place: place, group: group, open: open_words(marks[group].words) })
+        }
+    }
+    sort_choices(s, mut choices)
+    choices
+}
