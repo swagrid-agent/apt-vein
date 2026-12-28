@@ -97,3 +97,40 @@ test "deb822 comment lines inside a field are ignored" {
     assert s[1].uri == "http://y"
     assert s[1].components == ["main", "universe"]
 }
+
+test "part names with suffixes list and sources" {
+    assert is_part_name("a.list", ["list", "sources"])
+    assert !is_part_name("a.list.save", ["list", "sources"])
+    assert !is_part_name(".a.list", ["list", "sources"])
+    assert !is_part_name("a b.list", ["list", "sources"])
+}
+
+test "part names with empty suffix mean no dot in the name" {
+    assert is_part_name("nodejs", ["pref", ""])
+    assert is_part_name("nosnap.pref", ["pref", ""])
+    assert !is_part_name("x.txt", ["pref", ""])
+}
+
+test "read_sources gives main file first then parts in name order" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("vein")?
+        defer std.r#test.TempDir.close(move t)?
+        std.sys.write_text(t.join("sources.list"), "deb http://one trixie main\n")?
+        std.sys.Fs.make_dir_all(t.join("sources.list.d"))?
+        std.sys.write_text(t.join("sources.list.d/b.list"), "deb http://three x main\n")?
+        std.sys.write_text(t.join("sources.list.d/a.sources"), "Types: deb\nURIs: http://two\nSuites: s\nComponents: main\n")?
+        let s = read_sources(t.path())?
+        assert s.len() == 3
+        assert s[0].uri == "http://one"
+        assert s[1].uri == "http://two"
+        assert s[2].uri == "http://three"
+    }
+}
+
+test "part_files of a missing folder gives nothing" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("vein")?
+        defer std.r#test.TempDir.close(move t)?
+        assert part_files(t.join("missing"), ["list"])?.len() == 0
+    }
+}
