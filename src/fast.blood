@@ -1,0 +1,33 @@
+namespace apt_vein
+
+// Required part of a word: the longest run of plain characters that every text
+// found by the word must hold. Returns "" when the word has a construct that the
+// run cannot see through (alternation, groups, brackets, backslash, non-ASCII).
+pub fn required_part(word: str) -> str {
+    let w = std.bytes.of_str(word)
+    let best = w[0..0]
+    let start: u64 = 0
+    for at in 0..w.len() + 1 {
+        let c: u8 = if at < w.len() { w[at] } else { 36 }
+        if c >= 127 || c < 32 || std.bytes.find_byte(b"|()[{\\", 0, 6, c) < 6 { return "" }
+        if std.bytes.find_byte(b"*?+.^$", 0, 6, c) == 6 { continue }
+        let end = if (c == 42 || c == 63) && at > start { at - 1 } else { at }
+        if end - start > best.len() { best = w[start..end] }
+        start = at + 1
+    }
+    std.text.from_utf8_lossy([small(b) for b in best])
+}
+
+// True when part (lower case) occurs in text without regard to ASCII case.
+pub fn contains(text: [u8], part: [u8]) -> bool {
+    let first = part[0]
+    let big = if first >= 97 && first <= 122 { first - 32 } else { first }
+    let at = std.bytes.find_byte2(text, 0, text.len(), first, big)
+    while at + part.len() <= text.len() {
+        let i: u64 = 1
+        while i < part.len() && small(text[at + i]) == part[i] { i = i + 1 }
+        if i == part.len() { return true }
+        at = std.bytes.find_byte2(text, at + 1, text.len(), first, big)
+    }
+    false
+}

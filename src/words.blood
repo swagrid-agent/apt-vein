@@ -10,7 +10,7 @@ const LC_ALL: i32 = 6
 const EXTENDED_ICASE_NOSUB: i32 = 11
 const STARTEND: i32 = 4
 
-pub struct Pattern { compiled: Vec<u64> }
+pub struct Pattern { compiled: Vec<u64>, part: Vec<u8>, plain: bool }
 
 pub fn use_utf8() -> bool needs { Posix } {
     Posix.setlocale(LC_ALL, c"C.UTF-8").is_some()
@@ -22,10 +22,14 @@ pub fn compile(word: str) -> Option<Pattern> needs { Posix } {
         try { Posix.regcomp(mut compiled, std.ffi.CStr.from_str(word)?, EXTENDED_ICASE_NOSUB) } catch { std.Malformed { .. } => 1i32 }
     }
     if status != 0 { return .None }
-    .Some(Pattern { compiled: compiled })
+    let part = std.bytes.of_str(required_part(word))
+    let raw = std.bytes.of_str(word)
+    .Some(Pattern { compiled: compiled, part: part, plain: part.len() > 0 && part.len() == raw.len() })
 }
 
 pub fn found(p: Pattern, text: [u8]) -> bool needs { Posix } {
+    if p.part.len() > 0 && !contains(text, p.part) { return false }
+    if p.plain { return true }
     let bounds: Vec<i32> = [0i32, text.len().to_i32()]
     Posix.regexec(p.compiled, text, 0, mut bounds, STARTEND) == 0
 }

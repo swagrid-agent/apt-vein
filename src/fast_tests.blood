@@ -1,0 +1,51 @@
+namespace apt_vein
+
+test "required part of a plain word is the word in small letters" {
+    assert required_part("Editor") == "editor"
+}
+
+test "required part of a word with a wildcard is the run after the last dot" {
+    assert required_part("lib.*-dev$") == "-dev"
+}
+
+test "required part of an optional letter is the run before it" {
+    assert required_part("colou?r") == "colo"
+}
+
+test "required part of a word with plus signs is the letter before them" {
+    assert required_part("g++") == "g"
+}
+
+test "required part is empty when alternation, brackets or groups are used" {
+    assert required_part("a|b") == ""
+    assert required_part("a[bc]d") == ""
+    assert required_part("(ab)") == ""
+}
+
+test "required part of a star after one letter is empty" {
+    assert required_part("x*") == ""
+}
+
+test "required part of the empty word is empty" {
+    assert required_part("") == ""
+}
+
+test "contains ignores ASCII case of the text" {
+    assert contains(b"A Text EDItor", b"editor")
+}
+
+test "contains finds the part after a first wrong start" {
+    assert contains(b"eeditor", b"editor")
+}
+
+test "contains does not find a part that is cut off at the end" {
+    assert !contains(b"edito", b"editor")
+}
+
+test "contains does not find anything in an empty text" {
+    assert !contains(b"", b"e")
+}
+
+test "contains does not cross a carriage return" {
+    assert !contains(b"lib\rdev", b"-dev")
+}
