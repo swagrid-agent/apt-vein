@@ -1,0 +1,53 @@
+namespace apt_vein
+
+fn joined(words: Vec<str>) -> str {
+    let text = "|"
+    for w in words {
+        text = "$text$w|"
+    }
+    text
+}
+
+test "split_words keeps the three separators apart" {
+    assert joined(split_words(" a  b\n c")) == "|a|b|c|"
+}
+
+test "split_words of empty text gives nothing" {
+    assert joined(split_words("")) == "|"
+}
+
+test "split_words treats a tab as a separator" {
+    assert joined(split_words("x\ty")) == "|x|y|"
+}
+
+test "glob star matches a prefix" {
+    assert glob_match("noble*", "noble")
+    assert glob_match("noble*", "noble-updates")
+}
+
+test "glob star matches the empty text" {
+    assert glob_match("*", "")
+}
+
+test "glob version pattern matches its own build" {
+    assert glob_match("1.26.3-1*", "1.26.3-1build3")
+    assert !glob_match("1.26.3-1*", "1.26.3+mint1")
+}
+
+test "glob question mark matches one character" {
+    assert glob_match("n?ble", "noble")
+    assert !glob_match("n?ble", "nble")
+}
+
+test "glob question mark matches one UTF-8 character" {
+    assert glob_match("?", "é")
+}
+
+test "glob stars on both sides backtrack" {
+    assert glob_match("*a*b", "xaab")
+    assert !glob_match("*a*b", "xaba")
+}
+
+test "glob comparison is case sensitive" {
+    assert !glob_match("noble", "Noble")
+}

@@ -1,0 +1,70 @@
+namespace apt_vein
+
+const SPACE: u8 = 32
+const TAB: u8 = 9
+const LINE_END: u8 = 10
+const STAR: u8 = 42
+const QUESTION: u8 = 63
+
+fn is_separator(b: u8) -> bool {
+    b == SPACE || b == TAB || b == LINE_END
+}
+
+pub fn split_words(text: str) -> Vec<str> {
+    let words: Vec<str> = []
+    let data = std.bytes.of_str(text)
+    let start: u64 = 0
+    let at: u64 = 0
+    while at <= data.len() {
+        if at == data.len() || is_separator(data[at]) {
+            if at > start {
+                words.push(text[start..at].clone())
+            }
+            start = at + 1
+        }
+        at = at + 1
+    }
+    words
+}
+
+fn char_end(data: [u8], at: u64) -> u64 {
+    let stop = at + 1
+    while stop < data.len() && data[stop] >= 128 && data[stop] < 192 {
+        stop = stop + 1
+    }
+    stop
+}
+
+pub fn glob_match(pattern: str, text: str) -> bool {
+    let p = std.bytes.of_str(pattern)
+    let t = std.bytes.of_str(text)
+    let pi: u64 = 0
+    let ti: u64 = 0
+    let starred = false
+    let back_p: u64 = 0
+    let back_t: u64 = 0
+    while ti < t.len() {
+        if pi < p.len() && p[pi] == STAR {
+            starred = true
+            back_p = pi + 1
+            back_t = ti
+            pi = pi + 1
+        } else if pi < p.len() && p[pi] == QUESTION {
+            pi = pi + 1
+            ti = char_end(t, ti)
+        } else if pi < p.len() && p[pi] == t[ti] {
+            pi = pi + 1
+            ti = ti + 1
+        } else if starred {
+            back_t = char_end(t, back_t)
+            ti = back_t
+            pi = back_p
+        } else {
+            return false
+        }
+    }
+    while pi < p.len() && p[pi] == STAR {
+        pi = pi + 1
+    }
+    pi == p.len()
+}
