@@ -1,0 +1,63 @@
+namespace records
+
+test "basic" {
+    let data = b"\n\n  \nPackage: foo\nVersion: 1\n\nPackage: bar\nDescription: line1\n line2\n\n"
+    let r1 = next_record(data, 0).get()?
+    assert data[r1.start..r1.end] == b"Package: foo\nVersion: 1"
+    let r2 = next_record(data, r1.end).get()?
+    assert data[r2.start..r2.end] == b"Package: bar\nDescription: line1\n line2"
+    let none = next_record(data, r2.end)
+    assert none is .None
+}
+
+test "last no newline" {
+    let data = b"\n\nX: 1"
+    let r = next_record(data, 0).get()?
+    assert data[r.start..r.end] == b"X: 1"
+}
+
+test "empty value" {
+    let data = b"A: \n"
+    let r = next_record(data, 0).get()?
+    let v = field(data, r, "A").get()?
+    assert data[v.start..v.end] == b""
+}
+
+test "missing field" {
+    let data = b"A: 1\n"
+    let r = next_record(data, 0).get()?
+    assert field(data, r, "B") is .None
+}
+
+test "prefix name" {
+    let data = b"Description: d\nDescription-md5: m\n"
+    let r = next_record(data, 0).get()?
+    let d = field(data, r, "Description").get()?
+    assert data[d.start..d.end] == b"d"
+    let m = field(data, r, "Description-md5").get()?
+    assert data[m.start..m.end] == b"m"
+}
+
+test "crlf" {
+    let data = b"X: a\r\nY: b\r\n\r\n"
+    let r = next_record(data, 0).get()?
+    let x = field(data, r, "x").get()?
+    assert data[x.start..x.end] == b"a"
+}
+
+test "no colon" {
+    let data = b"no colon here\n\n"
+    let r = next_record(data, 0).get()?
+    assert field(data, r, "X") is .None
+}
+
+test "empty data" {
+    assert next_record(b"", 0) is .None
+}
+
+test "value multiline" {
+    let data = b"F: a\n b\n  c\n"
+    let r = next_record(data,0).get()?
+    let v = field(data, r, "F").get()?
+    assert data[v.start..v.end] == b"a\n b\n  c"
+}

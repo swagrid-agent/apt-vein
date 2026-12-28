@@ -1,0 +1,125 @@
+namespace records
+
+@derive(Copy)
+pub struct Range { start: u64, end: u64 }
+
+pub fn next_record(data: [u8], from: u64) -> Option<Range> {
+    let n = data.len()
+    let at = from
+    while at < n {
+        let nl = std.bytes.find_byte(data, at, n, 10)
+        let line_end = if nl == n { n } else { nl }
+        let ce = line_end
+        if ce > at && data[ce - 1] == 13 { ce = ce - 1 }
+        let empty = true
+        let i = at
+        while i < ce {
+            let b = data[i]
+            if b != 32 && b != 9 && b != 13 { empty = false }
+            i = i + 1
+        }
+        if !empty { break }
+        at = if nl == n { n } else { nl + 1 }
+    }
+    if at >= n { return .None }
+    let start = at
+    let end = start
+    let pos = start
+    while pos < n {
+        let nl = std.bytes.find_byte(data, pos, n, 10)
+        let line_end = if nl == n { n } else { nl }
+        let ce = line_end
+        if ce > pos && data[ce - 1] == 13 { ce = ce - 1 }
+        let empty = true
+        let i = pos
+        while i < ce {
+            let b = data[i]
+            if b != 32 && b != 9 && b != 13 { empty = false }
+            i = i + 1
+        }
+        if empty { break }
+        end = ce
+        pos = if nl == n { n } else { nl + 1 }
+    }
+    .Some(Range { start: start, end: end })
+}
+
+fn eq_ci_byte(a: u8, b: u8) -> bool {
+    let x = a
+    let y = b
+    if x >= 65 && x <= 90 { x = x + 32 }
+    if y >= 65 && y <= 90 { y = y + 32 }
+    x == y
+}
+
+pub fn field(data: [u8], record: Range, name: str) -> Option<Range> {
+    let n = data.len()
+    let pos = record.start
+    let cur_name_start: u64 = 0
+    let cur_name_end: u64 = 0
+    let cur_val_start: u64 = 0
+    let cur_val_end: u64 = 0
+    let has = false
+    let namelen = name.len()
+    while pos < record.end {
+        let nl = std.bytes.find_byte(data, pos, n, 10)
+        let line_end = if nl == n || nl > record.end { record.end } else { nl }
+        let ce = line_end
+        if ce > pos && ce <= n && data[ce - 1] == 13 && ce <= record.end { ce = ce - 1 }
+        if ce < pos { ce = pos }
+        let is_cont = pos < record.end && (data[pos] == 32 || data[pos] == 9)
+        if is_cont {
+            if has { cur_val_end = ce }
+            pos = if nl == n || nl > record.end { record.end } else { nl + 1 }
+            if pos > record.end { pos = record.end }
+            continue
+        }
+        if has {
+            let matchn = (cur_name_end - cur_name_start == namelen)
+            let i = 0
+            while matchn && i < namelen {
+                if !eq_ci_byte(data[cur_name_start + i], name.byte(i)) { matchn = false }
+                i = i + 1
+            }
+            if matchn {
+                return .Some(Range { start: cur_val_start, end: cur_val_end })
+            }
+        }
+        let colon: u64 = ce
+        let j = pos
+        while j < ce {
+            if data[j] == 58 { colon = j; break }
+            j = j + 1
+        }
+        if colon == ce {
+            has = false
+            pos = if nl == n || nl > record.end { record.end } else { nl + 1 }
+            if pos > record.end { pos = record.end }
+            continue
+        }
+        cur_name_start = pos
+        cur_name_end = colon
+        while cur_name_end > cur_name_start && (data[cur_name_end - 1] == 32 || data[cur_name_end - 1] == 9) {
+            cur_name_end = cur_name_end - 1
+        }
+        let vs = colon + 1
+        while vs < ce && (data[vs] == 32 || data[vs] == 9) { vs = vs + 1 }
+        cur_val_start = vs
+        cur_val_end = ce
+        has = true
+        pos = if nl == n || nl > record.end { record.end } else { nl + 1 }
+        if pos > record.end { pos = record.end }
+    }
+    if has {
+        let matchn = (cur_name_end - cur_name_start == namelen)
+        let i = 0
+        while matchn && i < namelen {
+            if !eq_ci_byte(data[cur_name_start + i], name.byte(i)) { matchn = false }
+            i = i + 1
+        }
+        if matchn {
+            return .Some(Range { start: cur_val_start, end: cur_val_end })
+        }
+    }
+    .None
+}
