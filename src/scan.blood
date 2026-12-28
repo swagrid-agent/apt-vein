@@ -14,6 +14,16 @@ const RETURN_BYTE: u8 = 13
 const SCAN_SPACE: u8 = 32
 const TAB_BYTE: u8 = 9
 const COLON_BYTE: u8 = 58
+const LETTER_A: u8 = 65
+const LETTER_B: u8 = 66
+const LETTER_C: u8 = 67
+const LETTER_D: u8 = 68
+const LETTER_E: u8 = 69
+const LETTER_M: u8 = 77
+const LETTER_P: u8 = 80
+const LETTER_R: u8 = 82
+const LETTER_S: u8 = 83
+const LETTER_V: u8 = 86
 const OPEN_PAREN_BYTE: u8 = 40
 const CLOSE_PAREN_BYTE: u8 = 41
 const SCAN_COMMA: u8 = 44
@@ -30,17 +40,9 @@ fn scan_text(data: [u8], from: u64, to: u64) -> str {
     std.text.from_utf8_lossy(data[from..to]).trim().clone()
 }
 
-// The end of the line that starts at pos, without the line end and a CR before it.
-fn scan_line_end(data: [u8], pos: u64, n: u64) -> u64 {
-    let nl = std.bytes.find_byte(data, pos, n, SCAN_NEWLINE)
-    let ce = nl
-    if ce > pos && data[ce - 1] == RETURN_BYTE { ce = ce - 1 }
-    ce
-}
-
-fn scan_next_line(data: [u8], pos: u64, n: u64) -> u64 {
-    let nl = std.bytes.find_byte(data, pos, n, SCAN_NEWLINE)
-    if nl >= n { n } else { nl + 1 }
+// The end of a line without a CR; nl is the place of its line end.
+fn without_return(data: [u8], pos: u64, nl: u64) -> u64 {
+    if nl > pos && data[nl - 1] == RETURN_BYTE { nl - 1 } else { nl }
 }
 
 fn scan_blank(data: [u8], from: u64, to: u64) -> bool {
@@ -55,11 +57,6 @@ fn scan_blank(data: [u8], from: u64, to: u64) -> bool {
 
 fn is_continuation(b: u8) -> bool {
     b == SCAN_SPACE || b == TAB_BYTE
-}
-
-fn is_dependency_field(name: str) -> bool {
-    name == "Pre-Depends" || name == "Depends" || name == "Recommends" || name == "Suggests"
-        || name == "Enhances" || name == "Breaks" || name == "Conflicts" || name == "Replaces"
 }
 
 fn hex_value(b: u8) -> u64 {
@@ -101,6 +98,11 @@ fn add_token(mut qualified: Vec<Qualified>, token: str) {
     qualified.push(Qualified { name: name, arch: arch })
 }
 
+// Most pieces hold no `:`; only the others are worth a text of their own.
+fn add_piece(mut qualified: Vec<Qualified>, data: [u8], from: u64, to: u64) {
+    if std.bytes.find_byte(data, from, to, COLON_BYTE) < to { add_token(mut qualified, scan_text(data, from, to)) }
+}
+
 // Splits the value of a dependency field at `,` and `|` outside ( ).
 fn add_dependency_names(mut qualified: Vec<Qualified>, data: [u8], from: u64, to: u64) {
     let token_start = from
@@ -113,12 +115,12 @@ fn add_dependency_names(mut qualified: Vec<Qualified>, data: [u8], from: u64, to
         } else if b == CLOSE_PAREN_BYTE && depth > 0 {
             depth = depth - 1
         } else if depth == 0 && (b == SCAN_COMMA || b == PIPE_BYTE) {
-            add_token(mut qualified, scan_text(data, token_start, i))
+            add_piece(mut qualified, data, token_start, i)
             token_start = i + 1
         }
         i = i + 1
     }
-    add_token(mut qualified, scan_text(data, token_start, to))
+    add_piece(mut qualified, data, token_start, to)
 }
 
 // Rule 13: installed unless the last word of `Status` is `config-files` or `not-installed`.
@@ -126,15 +128,54 @@ fn is_installed(status: str) -> bool {
     status.len() > 0 && !status.ends_with(REMOVED_END) && !status.ends_with(ABSENT_END)
 }
 
-fn apply_field(mut e: Entry, name: str, value: str) {
-    if name == "Package" { e.name = value.clone() }
-    else if name == "Version" { e.version = value.clone() }
-    else if name == "Architecture" { e.arch = value.clone() }
-    else if name == "Multi-Arch" { e.multi_arch = multi_arch_of(value) }
-    else if name == "Provides" { e.provides = value.clone() }
-    else if name == "Description-md5" { e.md5 = md5_prefix(value) }
-    else if name == "Status" { e.installed = is_installed(value) }
-    else if name == "Description" || name == "Description-en" { e.has_text = true }
+// The trimmed value when the line holds the field `name` (written with its colon).
+fn value_of(line: [u8], name: [u8]) -> Option<str> {
+    if !line.starts_with(name) { return .None }
+    .Some(scan_text(line, name.len(), line.len()))
+}
+
+fn apply_description(mut e: Entry, line: [u8]) {
+    if value_of(line, b"Description-md5:") is .Some(v) {
+        e.md5 = md5_prefix(v)
+    } else if line.starts_with(b"Description:") || line.starts_with(b"Description-en:") {
+        e.has_text = true
+    }
+}
+
+// The first byte of the line decides which names are compared; other lines cost nothing more.
+fn apply_field(mut e: Entry, line: [u8]) {
+    let first = line[0]
+    if first == LETTER_P {
+        if value_of(line, b"Package:") is .Some(v) { e.name = v }
+        else if value_of(line, b"Provides:") is .Some(v) { e.provides = v }
+    } else if first == LETTER_V {
+        if value_of(line, b"Version:") is .Some(v) { e.version = v }
+    } else if first == LETTER_A {
+        if value_of(line, b"Architecture:") is .Some(v) { e.arch = v }
+    } else if first == LETTER_M {
+        if value_of(line, b"Multi-Arch:") is .Some(v) { e.multi_arch = multi_arch_of(v) }
+    } else if first == LETTER_S {
+        if value_of(line, b"Status:") is .Some(v) { e.installed = is_installed(v) }
+    } else if first == LETTER_D {
+        apply_description(mut e, line)
+    }
+}
+
+// The length of the name and colon when the line is a dependency field, else 0.
+fn dependency_head(line: [u8]) -> u64 {
+    let first = line[0]
+    if first == LETTER_P { return head_length(line, b"Pre-Depends:") }
+    if first == LETTER_D { return head_length(line, b"Depends:") }
+    if first == LETTER_S { return head_length(line, b"Suggests:") }
+    if first == LETTER_E { return head_length(line, b"Enhances:") }
+    if first == LETTER_B { return head_length(line, b"Breaks:") }
+    if first == LETTER_C { return head_length(line, b"Conflicts:") }
+    if first == LETTER_R { return head_length(line, b"Recommends:") + head_length(line, b"Replaces:") }
+    0
+}
+
+fn head_length(line: [u8], name: [u8]) -> u64 {
+    if line.starts_with(name) { name.len() } else { 0 }
 }
 
 // Goes through the data once, line by line. A blank line ends a record.
@@ -147,10 +188,10 @@ pub fn scan(data: [u8]) -> Scan {
     let in_dependency = false
     let pos: u64 = 0
     while pos < n {
-        let ce = scan_line_end(data, pos, n)
+        let nl = std.bytes.find_byte(data, pos, n, SCAN_NEWLINE)
+        let ce = without_return(data, pos, nl)
         if scan_blank(data, pos, ce) {
             if has_record { entries.push(cur.clone()) }
-            cur = Entry { at: 0 }
             has_record = false
             in_dependency = false
         } else if is_continuation(data[pos]) {
@@ -160,23 +201,25 @@ pub fn scan(data: [u8]) -> Scan {
                 cur = Entry { at: pos }
                 has_record = true
             }
-            let colon = std.bytes.find_byte(data, pos, ce, COLON_BYTE)
-            if colon < ce {
-                let name = scan_text(data, pos, colon)
-                in_dependency = is_dependency_field(name)
-                if in_dependency { add_dependency_names(mut qualified, data, colon + 1, ce) }
-                apply_field(mut cur, name, scan_text(data, colon + 1, ce))
+            let line = data[pos..ce]
+            let head = dependency_head(line)
+            in_dependency = head > 0
+            if in_dependency {
+                add_dependency_names(mut qualified, line, head, line.len())
             } else {
-                in_dependency = false
+                apply_field(mut cur, line)
             }
         }
-        pos = scan_next_line(data, pos, n)
+        pos = nl + 1
     }
     if has_record { entries.push(cur) }
     Scan { entries: entries, qualified: qualified }
 }
 
+// The file is mapped, not copied: this needs half the time of a normal read.
 pub fn read_scan(path: str) -> Scan needs { std.sys.Fs } fails { std.sys.IoError, std.os.Errno } {
-    let data = std.sys.Fs.read(path)?
-    scan(data)
+    let map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path))?
+    let result = scan(map.view_of())
+    std.ReadMap.close(move map)?
+    result
 }

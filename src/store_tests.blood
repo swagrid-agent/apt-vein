@@ -111,6 +111,16 @@ test "installed version at equal priority is the candidate" {
     assert candidate(versions) == .Some(1)
 }
 
+test "installed version stays before a lower one at 700" {
+    let versions: Vec<Seen> = [one_seen("1.0", 700, false), one_seen("2.0", 500, true)]
+    assert candidate(versions) == .Some(1)
+}
+
+test "installed version that is not the best still blocks lower ones" {
+    let versions: Vec<Seen> = [one_seen("1.0", 700, false), one_seen("2.0", 100, true), one_seen("3.0", 500, false)]
+    assert candidate(versions) == .Some(2)
+}
+
 test "lower version at priority 1001 beats an installed one" {
     let versions: Vec<Seen> = [one_seen("1.0", 1001, false), one_seen("2.0", 500, true)]
     assert candidate(versions) == .Some(0)

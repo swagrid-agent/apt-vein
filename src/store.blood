@@ -116,35 +116,31 @@ const NO_BEST_PRIORITY: i64 = -1
 const UNUSABLE_PRIORITY: i64 = 0
 const INSTALLED_FLOOR: i64 = 1000
 
-// Rule 17: the version that the candidate rule picks, as text, from versions ordered from the highest.
-fn best_version(ordered: Vec<Seen>) -> Option<str> {
-    let best: i64 = NO_BEST_PRIORITY
-    let chosen: Option<str> = .None
-    let installed = false
-    for v in ordered {
-        if v.priority == UNUSABLE_PRIORITY || v.priority <= best { continue }
-        if installed && v.priority < INSTALLED_FLOOR { continue }
-        best = v.priority
-        chosen = .Some(v.version.clone())
-        if v.current { installed = true }
+// Rule 17: the numbers of the versions, from the highest version to the lowest.
+fn from_highest(versions: Vec<Seen>) -> Vec<u64> {
+    let order: Vec<u64> = [i for i in 0..versions.len()]
+    if order.len() > 1 {
+        order.sort_by({ (a: u64, b: u64) -> Ordering => compare(versions[b].version, versions[a].version) })
     }
-    chosen
-}
-
-// The index of a version text in the list.
-fn index_of(versions: Vec<Seen>, version: str) -> Option<u64> {
-    for i in 0..versions.len() {
-        if versions[i].version == version { return .Some(i) }
-    }
-    .None
+    order
 }
 
 // Rule 17: the index in the list of the candidate, or nothing when no version may be chosen.
+// An installed version blocks the lower ones also when it is not the best one itself.
 pub fn candidate(versions: Vec<Seen>) -> Option<u64> {
-    let ordered: Vec<Seen> = [v.clone() for v in versions]
-    ordered.sort_by({ (a: Seen, b: Seen) -> Ordering => compare(b.version, a.version) })
-    if best_version(ordered) is .Some(version) { return index_of(versions, version) }
-    .None
+    let best: i64 = NO_BEST_PRIORITY
+    let chosen: Option<u64> = .None
+    let below_installed = false
+    for i in from_highest(versions) {
+        let priority = versions[i].priority
+        let blocked = below_installed && priority < INSTALLED_FLOOR
+        if priority != UNUSABLE_PRIORITY && priority > best && !blocked {
+            best = priority
+            chosen = .Some(i)
+        }
+        if versions[i].current { below_installed = true }
+    }
+    chosen
 }
 
 // Rule 16: the slot of the main package of a group.
@@ -163,7 +159,7 @@ pub fn main_slot(s: Store, group: u64) -> Option<u64> {
 // Rule 18: the translated place of the candidate, else its plain place; nothing without a candidate.
 pub fn place_of(s: Store, slot: u64) -> Option<Place> {
     let group = slot / (s.arches.len() + 1)
-    if candidate(s.slots[slot].clone()) is .Some(i) {
+    if candidate(s.slots[slot]) is .Some(i) {
         let md5 = s.slots[slot][i].md5
         if s.texts.lookup(TextKey { group: group, md5: md5, translated: true }) is .Some(place) { return .Some(place) }
         return s.texts.lookup(TextKey { group: group, md5: md5, translated: false })

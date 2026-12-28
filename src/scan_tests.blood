@@ -7,12 +7,14 @@ test "mawk record" {
     let e = s.entries[0]
     assert e.at == 0
     assert e.name == "mawk"
+    assert e.version == "1.3.4.20240123-1build1"
     assert e.arch == "amd64"
     assert e.multi_arch == MultiArch.Foreign
     assert e.provides == "awk"
     assert e.md5 == 402610358103192382
     assert e.has_text
     assert !e.installed
+    assert s.qualified.len() == 0
 }
 
 test "two records" {
@@ -62,4 +64,18 @@ test "status unpacked counts as installed and not-installed does not" {
     let s = scan(b"Package: x\nStatus: install ok unpacked\n\nPackage: y\nStatus: purge ok not-installed\n")
     assert s.entries[0].installed
     assert !s.entries[1].installed
+}
+
+test "read_scan reads a file and an empty file" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("vein")?
+        defer std.r#test.TempDir.close(move t)?
+        std.sys.write_text(t.join("full"), "Package: x\nVersion: 1\nSuggests: y:i386\n")?
+        std.sys.write_text(t.join("empty"), "")?
+        let full = read_scan(t.join("full"))?
+        assert full.entries.len() == 1
+        assert full.entries[0].version == "1"
+        assert full.qualified.len() == 1
+        assert read_scan(t.join("empty"))?.entries.len() == 0
+    }
 }
