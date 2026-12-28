@@ -223,3 +223,8 @@ pub fn read_scan(path: str) -> Scan needs { std.sys.Fs } fails { std.sys.IoError
     std.ReadMap.close(move map)?
     result
 }
+
+// A file that cannot be read gives nothing; the main thread reads it again so that its error is reported.
+pub fn read_one(path: str) -> Option<Scan> needs { std.sys.Fs } {
+    try { Option.Some(read_scan(path)?) } catch { std.sys.IoError { .. } => .None, std.os.Errno { .. } => .None }
+}

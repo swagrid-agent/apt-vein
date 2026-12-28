@@ -30,16 +30,17 @@ fn compile_all(words: Vec<str>) -> Option<Vec<Pattern>> needs { Posix } {
 }
 
 // Reads the files in their order, then prints the matches; the store is built once for all of them.
-fn print_search(patterns: Vec<Pattern>) -> u8 needs { std.sys.Fs, std.sys.Stdio, Posix } fails { std.sys.IoError, std.os.Errno } {
+fn print_search(patterns: Vec<Pattern>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, Posix } fails { std.sys.IoError, std.os.Errno } {
     let arches = read_arches(ARCH_PATH)?
     let files = index_files(read_sources(APT_ETC)?, arches.clone(), APT_LISTS)?
     let pins = read_pins(APT_ETC)?
     let s = new_store(arches)
     let wanted: Vec<Qualified> = []
+    let scans = std.tasks.par_map_dynamic(files, 1) { f => read_one(f.path) }
     for i in 0..files.len() {
-        let scanned = read_scan(files[i].path.clone())?
-        for q in scanned.qualified.clone() { wanted.push(q.clone()) }
-        add_scan(mut s, i, files[i].clone(), move scanned, pins)
+        let one = if std.mem.replace(mut scans[i], .None) is .Some(ready) { ready } else { read_scan(files[i].path.clone())? }
+        for q in one.qualified.clone() { wanted.push(q.clone()) }
+        add_scan(mut s, i, files[i].clone(), move one, pins)
     }
     add_qualified(mut s, wanted)
     let choices = choose(s, patterns)
@@ -49,7 +50,7 @@ fn print_search(patterns: Vec<Pattern>) -> u8 needs { std.sys.Fs, std.sys.Stdio,
     0
 }
 
-fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, Posix } fails { std.sys.IoError, std.os.Errno } {
+fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, Posix } fails { std.sys.IoError, std.os.Errno } {
     match parse_args(args) {
         .BadOption { option: o } => {
             std.sys.Stdio.eprintln("apt-vein: option not supported: $o")
@@ -73,7 +74,7 @@ fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, Posix } fails { 
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, Posix } {
+    provide { std.sys.Host, std.tasks.PoolTasks, Posix } {
         let args = std.os.args()
         try { run(args)? } catch {
             std.sys.IoError { kind: .BrokenPipe, .. } => 0,

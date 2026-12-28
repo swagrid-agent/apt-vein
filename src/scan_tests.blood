@@ -79,3 +79,11 @@ test "read_scan reads a file and an empty file" {
         assert read_scan(t.join("empty"))?.entries.len() == 0
     }
 }
+
+test "read_one of a missing file gives None" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("vein")?
+        defer std.r#test.TempDir.close(move t)?
+        assert read_one(t.join("missing")?) is .None
+    }
+}
