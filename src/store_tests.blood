@@ -1,0 +1,93 @@
+namespace apt_vein
+
+const VIM_ONE: str = "Package: vim\nArchitecture: amd64\nVersion: 1.0\nDescription: d\nDescription-md5: 05965bfcd1a2333e963d9f1945d161fc\n"
+const VIM_TEXT: str = "Package: vim\nDescription-md5: 05965bfcd1a2333e963d9f1945d161fc\nDescription-en: d\n"
+const VIM_MD5: u64 = 402610358103192382
+
+fn two_arches() -> Store {
+    let arches: Vec<str> = ["amd64", "i386"]
+    new_store(arches)
+}
+
+fn list_of(kind: Kind, not_automatic: bool) -> IndexFile {
+    IndexFile { path: "list", kind: kind, arch: "amd64", component: "main", site: "h", release: release_with("O", "s", "", not_automatic, false) }
+}
+
+fn add(mut s: Store, file: u64, index: IndexFile, text: str, pins: Vec<Pin>) {
+    add_scan(mut s, file, index, scan(std.bytes.of_str(text)), pins)
+}
+
+fn text_place(s: Store, translated: bool) -> Option<Place> {
+    s.texts.lookup(TextKey { group: 0, md5: VIM_MD5, translated: translated })
+}
+
+test "slots of the second group" {
+    let s = two_arches()
+    assert group_id(mut s, "vim") == 0
+    assert group_id(mut s, "nano") == 1
+    assert group_id(mut s, "vim") == 0
+    assert slot_of(s, 1, "i386") == .Some(4)
+    assert slot_of(s, 1, "all") == .Some(3)
+    assert slot_of(s, 1, "any") == .Some(5)
+    assert slot_of(s, 1, "arm64") is .None
+    assert s.slots.len() == 6
+    assert s.providers.len() == 6
+}
+
+test "same version in two files is one with the higher priority" {
+    let s = two_arches()
+    add(mut s, 0, list_of(Kind.Packages, true), VIM_ONE, no_pins())
+    add(mut s, 1, list_of(Kind.Packages, false), VIM_ONE, no_pins())
+    add(mut s, 2, list_of(Kind.Packages, true), VIM_ONE, no_pins())
+    assert s.slots[0].len() == 1
+    assert s.slots[0][0].priority == 500
+    assert s.slots[0][0].md5 == VIM_MD5
+    assert !s.slots[0][0].pinned
+    assert text_place(s, false) == .Some(Place { file: 0, at: 0 })
+}
+
+test "pin on the name replaces the priority" {
+    let s = two_arches()
+    let pins = parse_pins(b"Package: vim\nPin: release a=s\nPin-Priority: 50\n\nPackage: vim\nPin: release a=*\nPin-Priority: 900\n")
+    add(mut s, 0, list_of(Kind.Packages, false), VIM_ONE, pins)
+    add(mut s, 1, list_of(Kind.Packages, false), VIM_ONE, no_pins())
+    assert s.slots[0].len() == 1
+    assert s.slots[0][0].pinned
+    assert s.slots[0][0].priority == 50
+}
+
+test "pin on a version fits only that version" {
+    let s = two_arches()
+    let pins = parse_pins(b"Package: vim\nPin: version 2.*\nPin-Priority: 1001\n")
+    add(mut s, 0, list_of(Kind.Packages, false), "$VIM_ONE\nPackage: vim\nArchitecture: amd64\nVersion: 2.1\n", pins)
+    assert s.slots[0].len() == 2
+    assert !s.slots[0][0].pinned
+    assert s.slots[0][1].pinned
+    assert s.slots[0][1].priority == 1001
+}
+
+test "status record sets current or gives -1" {
+    let s = two_arches()
+    add(mut s, 0, list_of(Kind.Status, false), "Package: a\nStatus: install ok installed\nArchitecture: all\nVersion: 1\n\nPackage: b\nStatus: deinstall ok config-files\nArchitecture: i386\nVersion: 1\n", no_pins())
+    let removed: i64 = -1
+    assert s.slots[0][0].current
+    assert s.slots[0][0].priority == 100
+    assert !s.slots[4][0].current
+    assert s.slots[4][0].priority == removed
+}
+
+test "translation before its package is ignored" {
+    let s = two_arches()
+    add(mut s, 0, list_of(Kind.Translation, false), VIM_TEXT, no_pins())
+    add(mut s, 1, list_of(Kind.Packages, false), VIM_ONE, no_pins())
+    assert text_place(s, true) is .None
+    assert text_place(s, false) == .Some(Place { file: 1, at: 0 })
+}
+
+test "second translation does not replace the first" {
+    let s = two_arches()
+    add(mut s, 0, list_of(Kind.Packages, false), VIM_ONE, no_pins())
+    add(mut s, 1, list_of(Kind.Translation, false), VIM_TEXT, no_pins())
+    add(mut s, 2, list_of(Kind.Translation, false), VIM_TEXT, no_pins())
+    assert text_place(s, true) == .Some(Place { file: 1, at: 0 })
+}

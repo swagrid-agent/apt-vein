@@ -22,7 +22,8 @@ const SCAN_HEX_RADIX: u64 = 16
 const MD5_DIGITS: u64 = 16
 const NOT_A_DIGIT: u64 = 16
 const ANY_ARCH: str = "any"
-const INSTALLED_END: str = "ok installed"
+const REMOVED_END: str = "config-files"
+const ABSENT_END: str = "not-installed"
 
 // The text from `from` to `to`, trimmed.
 fn scan_text(data: [u8], from: u64, to: u64) -> str {
@@ -120,6 +121,11 @@ fn add_dependency_names(mut qualified: Vec<Qualified>, data: [u8], from: u64, to
     add_token(mut qualified, scan_text(data, token_start, to))
 }
 
+// Rule 13: installed unless the last word of `Status` is `config-files` or `not-installed`.
+fn is_installed(status: str) -> bool {
+    status.len() > 0 && !status.ends_with(REMOVED_END) && !status.ends_with(ABSENT_END)
+}
+
 fn apply_field(mut e: Entry, name: str, value: str) {
     if name == "Package" { e.name = value.clone() }
     else if name == "Version" { e.version = value.clone() }
@@ -127,7 +133,7 @@ fn apply_field(mut e: Entry, name: str, value: str) {
     else if name == "Multi-Arch" { e.multi_arch = multi_arch_of(value) }
     else if name == "Provides" { e.provides = value.clone() }
     else if name == "Description-md5" { e.md5 = md5_prefix(value) }
-    else if name == "Status" { e.installed = value.ends_with(INSTALLED_END) }
+    else if name == "Status" { e.installed = is_installed(value) }
     else if name == "Description" || name == "Description-en" { e.has_text = true }
 }
 

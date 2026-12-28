@@ -57,3 +57,9 @@ test "status installed" {
     let s = scan(data)
     assert s.entries[0].installed
 }
+
+test "status unpacked counts as installed and not-installed does not" {
+    let s = scan(b"Package: x\nStatus: install ok unpacked\n\nPackage: y\nStatus: purge ok not-installed\n")
+    assert s.entries[0].installed
+    assert !s.entries[1].installed
+}

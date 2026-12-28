@@ -1,0 +1,113 @@
+namespace apt_vein
+
+pub struct Seen { version: str, priority: i64, pinned: bool, md5: u64, current: bool }
+
+@derive(Copy, Eq, Hash)
+pub struct TextKey { group: u64, md5: u64, translated: bool }
+
+@derive(Copy, Eq)
+pub struct Place { file: u64, at: u64 }
+
+pub struct Store { arches: Vec<str>, ids: Map<str, u64>, names: Vec<str>, slots: Vec<Vec<Seen>>, providers: Vec<Vec<u64>>, texts: Map<TextKey, Place> }
+
+const PRIORITY_NOT_INSTALLED: i64 = -1
+
+pub fn new_store(arches: Vec<str>) -> Store {
+    Store { arches: arches.clone(), ids: Map.new(), names: [], slots: [], providers: [], texts: Map.new() }
+}
+
+// The number of a name; a new group gets one empty slot for each architecture and one for `any`.
+pub fn group_id(mut s: Store, name: str) -> u64 {
+    if s.ids.lookup(name) is .Some(id) { return id }
+    let id = s.names.len()
+    s.ids.insert(name.clone(), id)
+    s.names.push(name.clone())
+    for _ in 0..s.arches.len() + 1 {
+        s.slots.push([])
+        s.providers.push([])
+    }
+    id
+}
+
+// The slot of one package; `all` counts as the native architecture, `any` has the last slot.
+pub fn slot_of(s: Store, group: u64, arch: str) -> Option<u64> {
+    let first = group * (s.arches.len() + 1)
+    if arch == ANY_ARCH { return .Some(first + s.arches.len()) }
+    if arch == ALL_ARCH { return .Some(first) }
+    for i in 0..s.arches.len() {
+        if s.arches[i] == arch { return .Some(first + i) }
+    }
+    .None
+}
+
+// The pins that can change a version of this file: those that fit it and those for a version.
+fn pins_for_file(index: IndexFile, pins: Vec<Pin>) -> Vec<Pin> {
+    [pin.clone() for pin in pins if pin.kind == PinKind.Version || matches_file(pin, index)]
+}
+
+// Rule 15: the priority of the first pin that names the package and fits.
+fn named_priority(pins: Vec<Pin>, name: str, version: str) -> Option<i64> {
+    for pin in pins {
+        if pin.names.contains(name) && (pin.kind != PinKind.Version || glob_match(pin.data, version)) {
+            return .Some(pin.priority)
+        }
+    }
+    .None
+}
+
+// Rule 15: the same version text is one version; the first pinned record decides, else the highest priority.
+fn add_seen(mut versions: Vec<Seen>, one: Seen) {
+    for i in 0..versions.len() {
+        if versions[i].version == one.version {
+            if one.current { versions[i].current = true }
+            if versions[i].pinned { return }
+            if one.pinned || one.priority > versions[i].priority { versions[i].priority = one.priority }
+            versions[i].pinned = one.pinned
+            return
+        }
+    }
+    versions.push(one.clone())
+}
+
+// Rule 14: the first place of a text stays.
+fn add_text(mut s: Store, key: TextKey, place: Place) {
+    if s.texts.lookup(key) is .None { s.texts.insert(key, place) }
+}
+
+// Rule 14: a translation counts only when its package has a plain place already.
+fn add_translation(mut s: Store, file: u64, e: Entry) {
+    if !e.has_text { return }
+    if s.ids.lookup(e.name) is .Some(group) {
+        if s.texts.lookup(TextKey { group: group, md5: e.md5, translated: false }) is .Some(_) {
+            add_text(mut s, TextKey { group: group, md5: e.md5, translated: true }, Place { file: file, at: e.at })
+        }
+    }
+}
+
+fn add_version(mut s: Store, file: u64, e: Entry, priority: i64, current: bool, pins: Vec<Pin>) {
+    let group = group_id(mut s, e.name)
+    if e.has_text {
+        add_text(mut s, TextKey { group: group, md5: e.md5, translated: false }, Place { file: file, at: e.at })
+    }
+    if slot_of(s, group, e.arch) is .Some(slot) {
+        let pin = named_priority(pins, e.name, e.version)
+        let value = match pin { .Some(p) => p, .None => priority }
+        add_seen(mut s.slots[slot], Seen { version: e.version.clone(), priority: value, pinned: pin is .Some(_), md5: e.md5, current: current })
+    }
+}
+
+// Rules 13 to 15 for the records of one file; the files come in the order of rule 9.
+pub fn add_scan(mut s: Store, file: u64, index: IndexFile, move scanned: Scan, pins: Vec<Pin>) {
+    let is_status = index.kind == Kind.Status
+    let of_file = file_priority(index, pins)
+    let named = pins_for_file(index, pins)
+    for e in scanned.entries {
+        if e.name.len() == 0 { continue }
+        if index.kind == Kind.Translation {
+            add_translation(mut s, file, e)
+        } else if e.version.len() > 0 {
+            let priority = if is_status && !e.installed { PRIORITY_NOT_INSTALLED } else { of_file }
+            add_version(mut s, file, e, priority, is_status && e.installed, named)
+        }
+    }
+}
