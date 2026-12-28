@@ -1,0 +1,17 @@
+namespace apt_vein
+
+test "quote escapes tilde and underscore and turns slashes into underscores" {
+    assert quote("https://deb.nodesource.com/node_24.x/dists/nodistro/") == "deb.nodesource.com_node%5f24.x_dists_nodistro_"
+}
+
+test "quote drops user and password and keeps the port" {
+    assert quote("http://user:pw@host.example:8080/a~b/dists/x/") == "host.example:8080_a%7eb_dists_x_"
+}
+
+test "site_of gives the host without user and port" {
+    assert site_of("http://user:pw@host.example:8080/a~b/dists/x/") == "host.example"
+}
+
+test "site_of of a URI without scheme gives its host" {
+    assert site_of("deb.nodesource.com/node_24.x") == "deb.nodesource.com"
+}

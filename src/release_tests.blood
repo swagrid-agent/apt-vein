@@ -1,0 +1,27 @@
+namespace apt_vein
+
+test "Origin line gives the origin" {
+    let data = b"Origin: O\n"
+    assert parse_release(data).origin == "O"
+}
+
+test "signature head is skipped and the facts come from the second paragraph" {
+    let data = b"-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA512\n\nOrigin: Ubuntu\nLabel: Ubuntu\nSuite: noble-backports\nCodename: noble\nVersion: 24.04\n"
+    let release = parse_release(data)
+    assert release.origin == "Ubuntu"
+    assert release.suite == "noble-backports"
+    assert release.codename == "noble"
+}
+
+test "NotAutomatic and ButAutomaticUpgrades are read as flags" {
+    let data = b"Origin: X\nNotAutomatic: yes\nButAutomaticUpgrades: yes\n"
+    let release = parse_release(data)
+    assert release.not_automatic
+    assert release.but_upgrades
+}
+
+test "missing flags stay false" {
+    let release = parse_release(b"Origin: X\n")
+    assert !release.not_automatic
+    assert !release.but_upgrades
+}

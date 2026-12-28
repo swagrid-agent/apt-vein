@@ -1,0 +1,40 @@
+namespace apt_vein
+
+pub struct Release { origin: str = "", label: str = "", suite: str = "", codename: str = "", version: str = "", not_automatic: bool = false, but_upgrades: bool = false }
+
+const YES_VALUE: str = "yes"
+
+fn release_text(data: [u8], record: Range, name: str) -> str {
+    if field(data, record, name) is .Some(at) {
+        return std.text.from_utf8_lossy(data[at.start..at.end]).trim().clone()
+    }
+    ""
+}
+
+fn is_fact_record(data: [u8], record: Range) -> bool {
+    if field(data, record, "Origin") is .Some(_) { return true }
+    if field(data, record, "Suite") is .Some(_) { return true }
+    if field(data, record, "Codename") is .Some(_) { return true }
+    false
+}
+
+fn release_of(data: [u8], record: Range) -> Release {
+    Release {
+        origin: release_text(data, record, "Origin"),
+        label: release_text(data, record, "Label"),
+        suite: release_text(data, record, "Suite"),
+        codename: release_text(data, record, "Codename"),
+        version: release_text(data, record, "Version"),
+        not_automatic: release_text(data, record, "NotAutomatic").lower() == YES_VALUE,
+        but_upgrades: release_text(data, record, "ButAutomaticUpgrades").lower() == YES_VALUE,
+    }
+}
+
+pub fn parse_release(data: [u8]) -> Release {
+    let from: u64 = 0
+    while next_record(data, from) is .Some(record) {
+        if is_fact_record(data, record) { return release_of(data, record) }
+        from = record.end
+    }
+    Release { origin: "", label: "", suite: "", codename: "", version: "", not_automatic: false, but_upgrades: false }
+}
