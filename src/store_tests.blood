@@ -91,3 +91,52 @@ test "second translation does not replace the first" {
     add(mut s, 2, list_of(Kind.Translation, false), VIM_TEXT, no_pins())
     assert text_place(s, true) == .Some(Place { file: 1, at: 0 })
 }
+
+fn one_seen(version: str, priority: i64, current: bool) -> Seen {
+    Seen { version: version.clone(), priority: priority, pinned: false, md5: 0, current: current }
+}
+
+test "candidate is the highest version of equal priority" {
+    let versions: Vec<Seen> = [one_seen("1.0", 500, false), one_seen("2.0", 500, false)]
+    assert candidate(versions) == .Some(1)
+}
+
+test "higher priority of a lower version wins" {
+    let versions: Vec<Seen> = [one_seen("1.0", 700, false), one_seen("2.0", 500, false)]
+    assert candidate(versions) == .Some(0)
+}
+
+test "installed version at equal priority is the candidate" {
+    let versions: Vec<Seen> = [one_seen("1.0", 500, false), one_seen("2.0", 500, true)]
+    assert candidate(versions) == .Some(1)
+}
+
+test "lower version at priority 1001 beats an installed one" {
+    let versions: Vec<Seen> = [one_seen("1.0", 1001, false), one_seen("2.0", 500, true)]
+    assert candidate(versions) == .Some(0)
+}
+
+test "no candidate for priority zero, minus one or below" {
+    assert candidate([one_seen("1.0", -10, false)]) is .None
+    assert candidate([one_seen("1.0", -1, false)]) is .None
+    assert candidate([one_seen("1.0", 0, false)]) is .None
+    let none: Vec<Seen> = []
+    assert candidate(none) is .None
+}
+
+test "main slot is the first architecture with a version, else any" {
+    let s = two_arches()
+    add(mut s, 0, list_of(Kind.Packages, false), "Package: vim\nArchitecture: i386\nVersion: 1\n", no_pins())
+    assert main_slot(s, 0) == .Some(1)
+    assert main_slot(s, 1) is .None
+    assert group_id(mut s, "nano") == 1
+    assert main_slot(s, 1) == .Some(5)
+}
+
+test "translated place wins over the plain place" {
+    let s = two_arches()
+    add(mut s, 0, list_of(Kind.Packages, false), VIM_ONE, no_pins())
+    assert place_of(s, 0) == .Some(Place { file: 0, at: 0 })
+    add(mut s, 1, list_of(Kind.Translation, false), VIM_TEXT, no_pins())
+    assert place_of(s, 0) == .Some(Place { file: 1, at: 0 })
+}

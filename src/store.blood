@@ -111,3 +111,62 @@ pub fn add_scan(mut s: Store, file: u64, index: IndexFile, move scanned: Scan, p
         }
     }
 }
+
+const NO_BEST_PRIORITY: i64 = -1
+const UNUSABLE_PRIORITY: i64 = 0
+const INSTALLED_FLOOR: i64 = 1000
+
+// Rule 17: the version that the candidate rule picks, as text, from versions ordered from the highest.
+fn best_version(ordered: Vec<Seen>) -> Option<str> {
+    let best: i64 = NO_BEST_PRIORITY
+    let chosen: Option<str> = .None
+    let installed = false
+    for v in ordered {
+        if v.priority == UNUSABLE_PRIORITY || v.priority <= best { continue }
+        if installed && v.priority < INSTALLED_FLOOR { continue }
+        best = v.priority
+        chosen = .Some(v.version.clone())
+        if v.current { installed = true }
+    }
+    chosen
+}
+
+// The index of a version text in the list.
+fn index_of(versions: Vec<Seen>, version: str) -> Option<u64> {
+    for i in 0..versions.len() {
+        if versions[i].version == version { return .Some(i) }
+    }
+    .None
+}
+
+// Rule 17: the index in the list of the candidate, or nothing when no version may be chosen.
+pub fn candidate(versions: Vec<Seen>) -> Option<u64> {
+    let ordered: Vec<Seen> = [v.clone() for v in versions]
+    ordered.sort_by({ (a: Seen, b: Seen) -> Ordering => compare(b.version, a.version) })
+    if best_version(ordered) is .Some(version) { return index_of(versions, version) }
+    .None
+}
+
+// Rule 16: the slot of the main package of a group.
+pub fn main_slot(s: Store, group: u64) -> Option<u64> {
+    if group >= s.names.len() { return .None }
+    let first = group * (s.arches.len() + 1)
+    for i in 0..s.arches.len() {
+        if s.slots[first + i].len() > 0 { return .Some(first + i) }
+    }
+    for i in 0..s.arches.len() {
+        if s.providers[first + i].len() > 0 { return .Some(first + i) }
+    }
+    .Some(first + s.arches.len())
+}
+
+// Rule 18: the translated place of the candidate, else its plain place; nothing without a candidate.
+pub fn place_of(s: Store, slot: u64) -> Option<Place> {
+    let group = slot / (s.arches.len() + 1)
+    if candidate(s.slots[slot].clone()) is .Some(i) {
+        let md5 = s.slots[slot][i].md5
+        if s.texts.lookup(TextKey { group: group, md5: md5, translated: true }) is .Some(place) { return .Some(place) }
+        return s.texts.lookup(TextKey { group: group, md5: md5, translated: false })
+    }
+    .None
+}
