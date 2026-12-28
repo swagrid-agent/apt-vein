@@ -28,17 +28,13 @@ Each output line is `NAME - SUMMARY`. A package is printed when every word match
 
 The table is copied from `docs/speed.md` (20 runs each, median, 12 processors, 277844484 bytes of package lists, AMD Ryzen 5 4600H). Original divided by apt-vein: above 1, apt-vein is faster.
 
-| command | original ms | apt-cache search editor | 668.9 | 508.6 | 1.3 |
+| command | original ms | apt-vein ms | original / apt-vein |
+|---|---:|---:|---:|
+| apt-cache search editor | 668.9 | 508.6 | 1.3 |
 | apt-cache search text editor | 728.4 | 509.7 | 1.4 |
 | apt-cache search zzqqxx | 556.9 | 480.9 | 1.2 |
 | apt-cache search 'lib.*-dev$' | 870.6 | 561.6 | 1.6 |
 | apt search editor | 944.1 | 509.2 | 1.9 |
-|---|---:|---:|---:|
-| apt-cache search editor | 669.3 | 547.7 | 1.2 |
-| apt-cache search text editor | 735.1 | 552.2 | 1.3 |
-| apt-cache search zzqqxx | 555.1 | 520.9 | 1.1 |
-| apt-cache search 'lib.*-dev$' | 866.1 | 605.1 | 1.4 |
-| apt search editor | 937.7 | 546.6 | 1.7 |
 
 The speed test is `sh tests/speed.sh`; a number behind it, as in `sh tests/speed.sh 5`, sets the runs for each row.
 
