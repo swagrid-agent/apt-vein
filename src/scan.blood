@@ -1,0 +1,176 @@
+namespace apt_vein
+
+@derive(Copy, Eq)
+pub enum MultiArch { No, Same, Foreign, Allowed }
+
+pub struct Entry { at: u64, name: str = "", version: str = "", arch: str = "", multi_arch: MultiArch = MultiArch.No, provides: str = "", md5: u64 = 0, has_text: bool = false, installed: bool = false }
+
+pub struct Qualified { name: str, arch: str }
+
+pub struct Scan { entries: Vec<Entry>, qualified: Vec<Qualified> }
+
+const SCAN_NEWLINE: u8 = 10
+const RETURN_BYTE: u8 = 13
+const SCAN_SPACE: u8 = 32
+const TAB_BYTE: u8 = 9
+const COLON_BYTE: u8 = 58
+const OPEN_PAREN_BYTE: u8 = 40
+const CLOSE_PAREN_BYTE: u8 = 41
+const SCAN_COMMA: u8 = 44
+const PIPE_BYTE: u8 = 124
+const SCAN_HEX_RADIX: u64 = 16
+const MD5_DIGITS: u64 = 16
+const NOT_A_DIGIT: u64 = 16
+const ANY_ARCH: str = "any"
+const INSTALLED_END: str = "ok installed"
+
+// The text from `from` to `to`, trimmed.
+fn scan_text(data: [u8], from: u64, to: u64) -> str {
+    std.text.from_utf8_lossy(data[from..to]).trim().clone()
+}
+
+// The end of the line that starts at pos, without the line end and a CR before it.
+fn scan_line_end(data: [u8], pos: u64, n: u64) -> u64 {
+    let nl = std.bytes.find_byte(data, pos, n, SCAN_NEWLINE)
+    let ce = nl
+    if ce > pos && data[ce - 1] == RETURN_BYTE { ce = ce - 1 }
+    ce
+}
+
+fn scan_next_line(data: [u8], pos: u64, n: u64) -> u64 {
+    let nl = std.bytes.find_byte(data, pos, n, SCAN_NEWLINE)
+    if nl >= n { n } else { nl + 1 }
+}
+
+fn scan_blank(data: [u8], from: u64, to: u64) -> bool {
+    let i = from
+    while i < to {
+        let b = data[i]
+        if b != SCAN_SPACE && b != TAB_BYTE && b != RETURN_BYTE { return false }
+        i = i + 1
+    }
+    true
+}
+
+fn is_continuation(b: u8) -> bool {
+    b == SCAN_SPACE || b == TAB_BYTE
+}
+
+fn is_dependency_field(name: str) -> bool {
+    name == "Pre-Depends" || name == "Depends" || name == "Recommends" || name == "Suggests"
+        || name == "Enhances" || name == "Breaks" || name == "Conflicts" || name == "Replaces"
+}
+
+fn hex_value(b: u8) -> u64 {
+    if b >= 48 && b <= 57 { return b.to_u64() - 48 }
+    if b >= 97 && b <= 102 { return b.to_u64() - 87 }
+    if b >= 65 && b <= 70 { return b.to_u64() - 55 }
+    NOT_A_DIGIT
+}
+
+// The first 16 hexadecimal digits as one number; a digit that is not hexadecimal ends them.
+fn md5_prefix(text: str) -> u64 {
+    let value: u64 = 0
+    let i: u64 = 0
+    while i < text.len() && i < MD5_DIGITS {
+        let digit = hex_value(text.byte(i))
+        if digit == NOT_A_DIGIT { break }
+        value = value * SCAN_HEX_RADIX + digit
+        i = i + 1
+    }
+    value
+}
+
+fn multi_arch_of(value: str) -> MultiArch {
+    if value == "same" { return MultiArch.Same }
+    if value == "foreign" { return MultiArch.Foreign }
+    if value == "allowed" { return MultiArch.Allowed }
+    MultiArch.No
+}
+
+// One `NAME:ARCH` token of a dependency field; the text in ( ) is a version and is cut off.
+fn add_token(mut qualified: Vec<Qualified>, token: str) {
+    let parts = token.split("(")
+    let head = parts[0].trim().clone()
+    let pairs = head.split(":")
+    if pairs.len() != 2 { return }
+    let name = pairs[0].trim().clone()
+    let arch = pairs[1].trim().clone()
+    if name.len() == 0 || arch.len() == 0 || arch == ANY_ARCH { return }
+    qualified.push(Qualified { name: name, arch: arch })
+}
+
+// Splits the value of a dependency field at `,` and `|` outside ( ).
+fn add_dependency_names(mut qualified: Vec<Qualified>, data: [u8], from: u64, to: u64) {
+    let token_start = from
+    let depth: u64 = 0
+    let i = from
+    while i < to {
+        let b = data[i]
+        if b == OPEN_PAREN_BYTE {
+            depth = depth + 1
+        } else if b == CLOSE_PAREN_BYTE && depth > 0 {
+            depth = depth - 1
+        } else if depth == 0 && (b == SCAN_COMMA || b == PIPE_BYTE) {
+            add_token(mut qualified, scan_text(data, token_start, i))
+            token_start = i + 1
+        }
+        i = i + 1
+    }
+    add_token(mut qualified, scan_text(data, token_start, to))
+}
+
+fn apply_field(mut e: Entry, name: str, value: str) {
+    if name == "Package" { e.name = value.clone() }
+    else if name == "Version" { e.version = value.clone() }
+    else if name == "Architecture" { e.arch = value.clone() }
+    else if name == "Multi-Arch" { e.multi_arch = multi_arch_of(value) }
+    else if name == "Provides" { e.provides = value.clone() }
+    else if name == "Description-md5" { e.md5 = md5_prefix(value) }
+    else if name == "Status" { e.installed = value.ends_with(INSTALLED_END) }
+    else if name == "Description" || name == "Description-en" { e.has_text = true }
+}
+
+// Goes through the data once, line by line. A blank line ends a record.
+pub fn scan(data: [u8]) -> Scan {
+    let n = data.len()
+    let entries: Vec<Entry> = []
+    let qualified: Vec<Qualified> = []
+    let cur = Entry { at: 0 }
+    let has_record = false
+    let in_dependency = false
+    let pos: u64 = 0
+    while pos < n {
+        let ce = scan_line_end(data, pos, n)
+        if scan_blank(data, pos, ce) {
+            if has_record { entries.push(cur.clone()) }
+            cur = Entry { at: 0 }
+            has_record = false
+            in_dependency = false
+        } else if is_continuation(data[pos]) {
+            if in_dependency { add_dependency_names(mut qualified, data, pos, ce) }
+        } else {
+            if !has_record {
+                cur = Entry { at: pos }
+                has_record = true
+            }
+            let colon = std.bytes.find_byte(data, pos, ce, COLON_BYTE)
+            if colon < ce {
+                let name = scan_text(data, pos, colon)
+                in_dependency = is_dependency_field(name)
+                if in_dependency { add_dependency_names(mut qualified, data, colon + 1, ce) }
+                apply_field(mut cur, name, scan_text(data, colon + 1, ce))
+            } else {
+                in_dependency = false
+            }
+        }
+        pos = scan_next_line(data, pos, n)
+    }
+    if has_record { entries.push(cur) }
+    Scan { entries: entries, qualified: qualified }
+}
+
+pub fn read_scan(path: str) -> Scan needs { std.sys.Fs } fails { std.sys.IoError, std.os.Errno } {
+    let data = std.sys.Fs.read(path)?
+    scan(data)
+}
