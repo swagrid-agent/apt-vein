@@ -1,7 +1,7 @@
-namespace apt_find
+namespace apt_vein
 
 pub fn greet() -> str {
-    "hello from apt_find\n"
+    "hello from apt_vein\n"
 }
 
 pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
@@ -9,5 +9,5 @@ pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
 }
 
 test "greets" {
-    assert greet() == "hello from apt_find\n"
+    assert greet() == "hello from apt_vein\n"
 }

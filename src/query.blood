@@ -1,4 +1,4 @@
-namespace apt_find
+namespace apt_vein
 
 pub struct Query {
     words: Vec<Vec<u8>>,

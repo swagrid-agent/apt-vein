@@ -1,4 +1,4 @@
-namespace apt_find
+namespace apt_vein
 
 // Compare two Debian version strings per section 5.6.12 of the Debian Policy.
 pub fn compare(a: str, b: str) -> Ordering {

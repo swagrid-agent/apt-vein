@@ -1,4 +1,4 @@
-namespace apt_find
+namespace apt_vein
 
 test "basic" {
     let data = b"\n\n  \nPackage: foo\nVersion: 1\n\nPackage: bar\nDescription: line1\n line2\n\n"

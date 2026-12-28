@@ -1,4 +1,4 @@
-namespace apt_find
+namespace apt_vein
 
 fn ref_eq_ci(a: u8, b: u8) -> bool {
     let la = if a >= 65 && a <= 90 { a + 32 } else { a }

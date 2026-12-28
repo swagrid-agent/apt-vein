@@ -1,4 +1,4 @@
-namespace apt_find
+namespace apt_vein
 
 test "debian_version_comparison" {
     assert compare("1.0~beta1", "1.0") == Ordering.Less

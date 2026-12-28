@@ -1,4 +1,4 @@
-namespace apt_find
+namespace apt_vein
 
 @derive(Copy)
 pub struct Range { start: u64, end: u64 }

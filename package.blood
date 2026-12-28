@@ -1,5 +1,5 @@
 Package {
-    name: "apt_find"
+    name: "apt_vein"
     version: "0.1.0"
-    entry: "apt_find.main"
+    entry: "apt_vein.main"
 }
