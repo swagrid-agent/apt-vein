@@ -1,0 +1,164 @@
+namespace apt_find
+
+const BYTE_COLON: u8 = 58u8;
+const BYTE_HYPHEN: u8 = 45u8;
+const BYTE_TILDE: u8 = 126u8;
+const BYTE_ZERO: u8 = 48u8;
+const BYTE_NINE: u8 = 57u8;
+const BYTE_LOWER_A: u8 = 97u8;
+const BYTE_LOWER_Z: u8 = 122u8;
+const BYTE_UPPER_A: u8 = 65u8;
+const BYTE_UPPER_Z: u8 = 90u8;
+
+pub fn compare(a: str, b: str) -> Ordering {
+    let (e1, us1, ue1, rs1, re1) = parse_version(a);
+    let (e2, us2, ue2, rs2, re2) = parse_version(b);
+
+    if e1 < e2 { return Ordering.Less; }
+    if e1 > e2 { return Ordering.Greater; }
+
+    let u1 = a[us1..ue1];
+    let u2 = b[us2..ue2];
+    let res_u = compare_strings(u1, u2);
+    if res_u != Ordering.Equal { return res_u; }
+
+    let r1 = a[rs1..re1];
+    let r2 = b[rs2..re2];
+    compare_strings(r1, r2)
+}
+
+fn parse_version(s: str) -> (u64, u64, u64, u64, u64) {
+    let epoch = 0;
+
+    let colon_found = false;
+    let colon_pos = 0;
+    let i = 0;
+    while i < s.len() {
+        if s.byte(i) == BYTE_COLON {
+            colon_found = true;
+            colon_pos = i;
+            break;
+        }
+        i += 1;
+    }
+
+    let start = if colon_found { colon_pos + 1 } else { 0 };
+    if colon_found {
+        let epoch_str = s[0..colon_pos];
+        epoch = std.num.parse_u64(epoch_str) ?? 0;
+    }
+
+    let hyphen_found = false;
+    let hyphen_pos = 0;
+    let j = start;
+    while j < s.len() {
+        if s.byte(j) == BYTE_HYPHEN {
+            hyphen_found = true;
+            hyphen_pos = j;
+        }
+        j += 1;
+    }
+
+    let upstream_end = if hyphen_found { hyphen_pos } else { s.len() };
+    let revision_start = if hyphen_found { hyphen_pos + 1 } else { s.len() };
+
+    (epoch, start, upstream_end, revision_start, s.len())
+}
+
+fn is_digit_char(b: u8) -> bool {
+    b >= BYTE_ZERO && b <= BYTE_NINE
+}
+
+fn is_letter(b: u8) -> bool {
+    (b >= BYTE_LOWER_A && b <= BYTE_LOWER_Z) || (b >= BYTE_UPPER_A && b <= BYTE_UPPER_Z)
+}
+
+fn get_rank(b: u8) -> u8 {
+    if b == BYTE_TILDE { 0u8 }
+    else if is_letter(b) { 2u8 }
+    else { 3u8 }
+}
+
+fn compare_strings(s1: str, s2: str) -> Ordering {
+    let i = 0;
+    let j = 0;
+    while true {
+        if i >= s1.len() && j >= s2.len() { return Ordering.Equal; }
+
+        // Non-digit part
+        let nd1_start = i;
+        while i < s1.len() && !is_digit_char(s1.byte(i)) { i += 1; }
+        let nd1_end = i;
+
+        let nd2_start = j;
+        while j < s2.len() && !is_digit_char(s2.byte(j)) { j += 1; }
+        let nd2_end = j;
+
+        let res_nd = compare_non_digits(s1, nd1_start, nd1_end, s2, nd2_start, nd2_end);
+        if res_nd != Ordering.Equal { return res_nd; }
+
+        // Digit part
+        let d1_start = i;
+        while i < s1.len() && is_digit_char(s1.byte(i)) { i += 1; }
+        let d1_end = i;
+
+        let d2_start = j;
+        while j < s2.len() && is_digit_char(s2.byte(j)) { j += 1; }
+        let d2_end = j;
+
+        let res_d = compare_digits(s1, d1_start, d1_end, s2, d2_start, d2_end);
+        if res_d != Ordering.Equal { return res_d; }
+    }
+    Ordering.Equal
+}
+
+fn compare_digits(s1: str, start1: u64, end1: u64, s2: str, start2: u64, end2: u64) -> Ordering {
+    let i = start1;
+    while i < end1 && s1.byte(i) == BYTE_ZERO { i += 1; }
+    let j = start2;
+    while j < end2 && s2.byte(j) == BYTE_ZERO { j += 1; }
+
+    let len1 = end1 - i;
+    let len2 = end2 - j;
+
+    if len1 < len2 { return Ordering.Less; }
+    if len1 > len2 { return Ordering.Greater; }
+
+    while i < end1 {
+        if s1.byte(i) < s2.byte(j) { return Ordering.Less; }
+        if s1.byte(i) > s2.byte(j) { return Ordering.Greater; }
+        i += 1;
+        j += 1;
+    }
+    Ordering.Equal
+}
+
+fn compare_non_digits(s1: str, start1: u64, end1: u64, s2: str, start2: u64, end2: u64) -> Ordering {
+    let i = start1;
+    let j = start2;
+    while i < end1 && j < end2 {
+        let c1 = s1.byte(i);
+        let c2 = s2.byte(j);
+        if c1 == c2 {
+            i += 1;
+            j += 1;
+            continue;
+        }
+        let r1 = get_rank(c1);
+        let r2 = get_rank(c2);
+        if r1 != r2 {
+            if r1 < r2 { return Ordering.Less; }
+            else { return Ordering.Greater; }
+        }
+        if c1 < c2 { return Ordering.Less; }
+        else { return Ordering.Greater; }
+    }
+    if i == end1 && j == end2 { return Ordering.Equal; }
+    if i == end1 {
+        if s2.byte(j) == BYTE_TILDE { return Ordering.Greater; }
+        else { return Ordering.Less; }
+    } else {
+        if s1.byte(i) == BYTE_TILDE { return Ordering.Less; }
+        else { return Ordering.Greater; }
+    }
+}
