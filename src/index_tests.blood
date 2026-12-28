@@ -50,3 +50,41 @@ test "index_files without an InRelease or Release file gives only the status fil
         assert files[0].kind == Kind.Status
     }
 }
+
+test "quote escapes a space and bytes from 127 on" {
+    assert quote("http://h/a b/é") == "h_a%20b_%c3%a9"
+}
+
+test "base names of flat sources" {
+    assert base_name("http://h/x", "/") == "h_x_"
+    assert base_name("http://h/x/", "sub/") == "h_x_sub_"
+}
+
+test "index_files joins sources of one place and keeps facts and the plain component" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("vein")?
+        defer std.r#test.TempDir.close(move t)?
+        std.sys.write_text(t.join("h_dists_s_Release"), "Origin: O\n")?
+        std.sys.write_text(t.join("h_dists_s_a%5fb_binary-amd64_Packages"), "")?
+        std.sys.write_text(t.join("h_dists_s_main_binary-all_Packages"), "")?
+        std.sys.write_text(t.join("k_InRelease"), "Origin: K\n")?
+        std.sys.write_text(t.join("k_Packages"), "")?
+        let sources: Vec<Source> = [
+            Source { uri: "http://h", suite: "s", components: ["main"], arches: [] },
+            Source { uri: "http://k", suite: "/", components: [], arches: [] },
+            Source { uri: "https://h/", suite: "s", components: ["a_b", "main"], arches: ["amd64"] },
+        ]
+        let arches: Vec<str> = ["amd64", "i386"]
+        let files = index_files(sources, arches, t.path())?
+        assert files.len() == 4
+        assert files[0].path.ends_with("h_dists_s_main_binary-all_Packages")
+        assert files[0].arch == "all"
+        assert files[1].path.ends_with("h_dists_s_a%5fb_binary-amd64_Packages")
+        assert files[1].component == "a_b"
+        assert files[1].release.origin == "O"
+        assert files[1].site == "h"
+        assert files[2].path.ends_with("k_Packages")
+        assert files[2].release.origin == "K"
+        assert files[3].path == "/var/lib/dpkg/status"
+    }
+}

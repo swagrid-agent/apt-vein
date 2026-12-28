@@ -74,3 +74,53 @@ test "a pin with a wrong number is ignored" {
     let pins = parse_pins(b"Package: *\nPin: origin h\nPin-Priority: high\n")
     assert pins.len() == 0
 }
+
+test "comment lines inside a pin are ignored" {
+    let pins = parse_pins(b"Package: a\n# note\n b\nPin: origin h\n#Pin-Priority: 1\nPin-Priority: 5\n")
+    assert pins.len() == 1
+    assert pins[0].names == ["a", "b"]
+    assert pins[0].priority == 5
+}
+
+test "an empty release piece fits nothing" {
+    let file = packages_file("h", "main", release_with("O", "s", "", false, false))
+    let pins = parse_pins(b"Package: *\nPin: release\nPin-Priority: 5\n\nPackage: *\nPin: release o=O,\nPin-Priority: 5\n")
+    assert pins.len() == 2
+    assert !matches_file(pins[0], file)
+    assert !matches_file(pins[1], file)
+}
+
+test "a release piece may hold spaces around the equals sign" {
+    let file = packages_file("h", "main", release_with("O P", "s", "", false, false))
+    let pins = parse_pins(b"Package: *\nPin: Release o = O P, c = main\nPin-Priority: 5\n")
+    assert pins.len() == 1
+    assert matches_file(pins[0], file)
+}
+
+test "a release piece without equals sign must equal the suite, the codename or the version" {
+    let release = Release { origin: "O", label: "", suite: "noble-updates", codename: "noble", version: "24.04", not_automatic: false, but_upgrades: false }
+    let file = packages_file("h", "main", release)
+    let pins = parse_pins(b"Package: *\nPin: release noble\nPin-Priority: 5\n\nPackage: *\nPin: release noble-updates\nPin-Priority: 5\n\nPackage: *\nPin: release 24.04\nPin-Priority: 5\n\nPackage: *\nPin: release nob*\nPin-Priority: 5\n\nPackage: *\nPin: release 24\nPin-Priority: 5\n")
+    assert pins.len() == 5
+    assert matches_file(pins[0], file)
+    assert matches_file(pins[1], file)
+    assert matches_file(pins[2], file)
+    assert !matches_file(pins[3], file)
+    assert !matches_file(pins[4], file)
+}
+
+test "read_pins reads the folder in name order and then preferences" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("vein")?
+        defer std.r#test.TempDir.close(move t)?
+        assert read_pins(t.path())?.len() == 0
+        std.sys.Fs.make_dir_all(t.join("preferences.d/folder"))?
+        std.sys.write_text(t.join("preferences"), "Package: *\nPin: origin h\nPin-Priority: 3\n")?
+        std.sys.write_text(t.join("preferences.d/b"), "Package: *\nPin: origin h\nPin-Priority: 2\n")?
+        std.sys.write_text(t.join("preferences.d/a.pref"), "Package: *\nPin: origin h\nPin-Priority: 1\n")?
+        std.sys.write_text(t.join("preferences.d/c.txt"), "Package: *\nPin: origin h\nPin-Priority: 9\n")?
+        let priorities = [p.priority for p in read_pins(t.path())?]
+        let expected: Vec<i64> = [1, 2, 3]
+        assert priorities == expected
+    }
+}

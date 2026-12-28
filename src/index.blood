@@ -8,8 +8,8 @@ const HEX_DIGITS_TO_LETTERS: u8 = 87
 const HEX_DIGITS_TO_NUMBER: u8 = 48
 const HEX_RADIX: u8 = 16
 const DECIMAL_TEN: u8 = 10
-const PRINTABLE_LOW: u8 = 32
-const PRINTABLE_HIGH: u8 = 127
+const SPACE_BYTE: u8 = 32
+const DELETE_BYTE: u8 = 127
 
 fn is_escaped(b: u8) -> bool {
     let set = b"\\|{}[]<>\"^~_=!@#$%&*"
@@ -28,7 +28,7 @@ fn percent_text(b: u8) -> str {
 
 fn quoted_byte(b: u8) -> str {
     if b == SLASH { return "_" }
-    if is_escaped(b) || b < PRINTABLE_LOW || b >= PRINTABLE_HIGH { return percent_text(b) }
+    if is_escaped(b) || b <= SPACE_BYTE || b >= DELETE_BYTE { return percent_text(b) }
     std.text.from_utf8_lossy([b])
 }
 
@@ -121,7 +121,7 @@ fn group_places(sources: Vec<Source>, arches: Vec<str>) -> Vec<Place> {
         }
         for component in source.components {
             let part_arches = source_arches(source.arches, arches)
-            places[slot].parts.push(Part { component: quote(component), arches: part_arches })
+            places[slot].parts.push(Part { component: component.clone(), arches: part_arches })
         }
     }
     places
@@ -139,14 +139,16 @@ fn release_path(folder: str, base: str) -> str needs { std.sys.Fs } fails { std.
 }
 
 fn binary_path(folder: str, base: str, component: str, arch: str) -> str {
+    let start = "$base${quote(component)}"
     let middle = "_binary-$arch"
     let ending = "_Packages"
-    std.path.join(folder, "$base$component$middle$ending")
+    std.path.join(folder, "$start$middle$ending")
 }
 
 fn translation_path(folder: str, base: str, component: str) -> str {
+    let start = "$base${quote(component)}"
     let ending = "_i18n_Translation-en"
-    std.path.join(folder, "$base$component$ending")
+    std.path.join(folder, "$start$ending")
 }
 
 fn flat_path(folder: str, base: str) -> str {
@@ -162,28 +164,27 @@ fn has_path(files: Vec<IndexFile>, path: str) -> bool {
 }
 
 // Adds one list file when it exists and is not listed yet.
-fn add_file(mut files: Vec<IndexFile>, path: str, kind: Kind, arch: str, component: str, site: str, release_file: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+fn add_file(mut files: Vec<IndexFile>, path: str, kind: Kind, arch: str, component: str, site: str, release: Release) needs { std.sys.Fs } fails { std.sys.IoError } {
     let present = std.sys.Fs.exists(path)?
     if present && !has_path(files, path) {
-        let release = parse_release(std.sys.Fs.read(release_file)?)
-        files.push(IndexFile { path: path.clone(), kind: kind, arch: arch.clone(), component: component.clone(), site: site.clone(), release: release })
+        files.push(IndexFile { path: path.clone(), kind: kind, arch: arch.clone(), component: component.clone(), site: site.clone(), release: release.clone() })
     }
 }
 
-fn add_part(mut files: Vec<IndexFile>, folder: str, base: str, part: Part, site: str, release_file: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+fn add_part(mut files: Vec<IndexFile>, folder: str, base: str, part: Part, site: str, release: Release) needs { std.sys.Fs } fails { std.sys.IoError } {
     for i in 0..part.arches.len() {
-        add_file(mut files, binary_path(folder, base, part.component, part.arches[i]), Kind.Packages, part.arches[i], part.component, site, release_file)?
+        add_file(mut files, binary_path(folder, base, part.component, part.arches[i]), Kind.Packages, part.arches[i], part.component, site, release)?
     }
-    add_file(mut files, binary_path(folder, base, part.component, ALL_ARCH), Kind.Packages, ALL_ARCH, part.component, site, release_file)?
-    add_file(mut files, translation_path(folder, base, part.component), Kind.Translation, "", part.component, site, release_file)?
+    add_file(mut files, binary_path(folder, base, part.component, ALL_ARCH), Kind.Packages, ALL_ARCH, part.component, site, release)?
+    add_file(mut files, translation_path(folder, base, part.component), Kind.Translation, "", part.component, site, release)?
 }
 
-fn add_place(mut files: Vec<IndexFile>, folder: str, place: Place, release_file: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+fn add_place(mut files: Vec<IndexFile>, folder: str, place: Place, release: Release) needs { std.sys.Fs } fails { std.sys.IoError } {
     if place.flat {
-        add_file(mut files, flat_path(folder, place.base), Kind.Packages, "", "", place.site, release_file)?
+        add_file(mut files, flat_path(folder, place.base), Kind.Packages, "", "", place.site, release)?
     } else {
         for part in place.parts {
-            add_part(mut files, folder, place.base, part, place.site, release_file)?
+            add_part(mut files, folder, place.base, part, place.site, release)?
         }
     }
 }
@@ -199,7 +200,8 @@ pub fn index_files(sources: Vec<Source>, arches: Vec<str>, folder: str) -> Vec<I
     for place in group_places(sources, arches) {
         let release_file = release_path(folder, place.base)?
         if release_file.len() > 0 {
-            add_place(mut files, folder, place, release_file)?
+            let release = parse_release(std.sys.Fs.read(release_file)?)
+            add_place(mut files, folder, place, release)?
         }
     }
     files.push(status_file())

@@ -13,6 +13,7 @@ const PRIORITY_NOT_AUTOMATIC: i64 = 1
 const PRIORITY_AUTOMATIC_UPGRADES: i64 = 100
 const STATUS_SUITE: str = "now"
 const ANY_PACKAGE: str = "*"
+const EQUALS_BYTE: u8 = 61
 
 // The text of one field of a record, trimmed; "" when the field is missing.
 fn field_text(data: [u8], record: Range, name: str) -> str {
@@ -29,10 +30,10 @@ fn pin_kind(word: str) -> Option<PinKind> {
     .None
 }
 
-// The text after the kind word, without surrounding quotes.
-fn pin_data(rule: str, kind_word: str) -> str {
-    let rest = rule[kind_word.len()..].trim().clone()
-    if rest.len() >= 2 && rest.starts_with("\"") && rest.ends_with("\"") {
+// The text after the kind word; the host of an origin pin may stand in quotes.
+fn pin_data(rule: str, kind: PinKind, kind_length: u64) -> str {
+    let rest = rule[kind_length..].trim().clone()
+    if kind == PinKind.Origin && rest.len() >= 2 && rest.starts_with("\"") && rest.ends_with("\"") {
         return rest[1..rest.len() - 1].clone()
     }
     rest
@@ -45,14 +46,16 @@ fn priority_of(text: str) -> Option<i64> {
 fn pin_of(data: [u8], record: Range) -> Option<Pin> {
     let names = split_words(field_text(data, record, "Package"))
     let rule = field_text(data, record, "Pin")
-    let words = split_words(rule.clone())
+    let words = split_words(rule)
     if names.len() == 0 || words.len() == 0 { return .None }
-    let kind = match pin_kind(words[0].clone()) { .Some(k) => k, .None => return .None }
+    let kind = match pin_kind(words[0].lower()) { .Some(k) => k, .None => return .None }
     let priority = match priority_of(field_text(data, record, "Pin-Priority")) { .Some(p) => p, .None => return .None }
-    .Some(Pin { names: names, kind: kind, data: pin_data(rule, words[0].clone()), priority: priority })
+    .Some(Pin { names: names, kind: kind, data: pin_data(rule, kind, words[0].len()), priority: priority })
 }
 
-pub fn parse_pins(data: [u8]) -> Vec<Pin> {
+pub fn parse_pins(raw: [u8]) -> Vec<Pin> {
+    let kept = without_comments(raw)
+    let data = kept.view_of()
     let pins: Vec<Pin> = []
     let from: u64 = 0
     while next_record(data, from) is .Some(record) {
@@ -104,24 +107,27 @@ fn fits_value(pattern: str, value: str) -> bool {
 }
 
 fn is_digit_start(text: str) -> bool {
+    if text.len() == 0 { return false }
     let first = text.byte(0)
     first >= 48 && first <= 57
 }
 
 // A piece without `=` must equal the version (when it begins with a digit), else the suite or the codename.
 fn bare_piece_fits(piece: str, file: IndexFile) -> bool {
-    if is_digit_start(piece.clone()) { return fits_value(piece.clone(), file.release.version.clone()) }
-    fits_value(piece.clone(), suite_of(file.clone())) || fits_value(piece, file.release.codename.clone())
+    if piece.len() == 0 { return false }
+    if is_digit_start(piece) { return piece == file.release.version }
+    piece == suite_of(file) || piece == file.release.codename
 }
 
-fn keyed_piece_fits(piece: str, file: IndexFile) -> bool {
-    let parts = piece.split("=")
-    if parts.len() != 2 { return false }
-    fits_value(parts[1].clone(), release_value(parts[0].clone(), file))
+fn keyed_piece_fits(piece: str, equals: u64, file: IndexFile) -> bool {
+    let key = piece[0..equals].trim().clone()
+    let pattern = piece[equals + 1..].trim().clone()
+    fits_value(pattern, release_value(key, file))
 }
 
 fn release_piece_fits(piece: str, file: IndexFile) -> bool {
-    if piece.contains("=") { return keyed_piece_fits(piece, file) }
+    let equals = std.bytes.find_byte(std.bytes.of_str(piece), 0, piece.len(), EQUALS_BYTE)
+    if equals < piece.len() { return keyed_piece_fits(piece, equals, file) }
     bare_piece_fits(piece, file)
 }
 
@@ -169,6 +175,6 @@ pub fn file_priority(file: IndexFile, pins: Vec<Pin>) -> i64 {
 fn first_star_priority(pins: Vec<Pin>, at: u64, file: IndexFile) -> Option<i64> {
     if at >= pins.len() { return .None }
     let pin = pins[at].clone()
-    if pin.names.contains(ANY_PACKAGE) && matches_file(pin.clone(), file.clone()) { return .Some(pin.priority) }
+    if pin.names.len() == 1 && pin.names[0] == ANY_PACKAGE && matches_file(pin.clone(), file.clone()) { return .Some(pin.priority) }
     first_star_priority(pins, at + 1, file)
 }
