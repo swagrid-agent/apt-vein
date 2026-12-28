@@ -102,3 +102,14 @@ test "a group that came earlier does not pass its marks on again" {
         assert choices[2].open == [0]
     }
 }
+
+test "a provider gives its place also to a group that has one" {
+    provide { Posix } {
+        let s = two_arches()
+        let first = "Package: vim\nVersion: 1\nArchitecture: amd64\nDescription: native\nDescription-md5: 1111111111111111\n\n"
+        add(mut s, 0, list_of(Kind.Packages, false), "Package: vim\nVersion: 1\nArchitecture: amd64\nDescription: native\nDescription-md5: 1111111111111111\n\nPackage: vim\nVersion: 2\nArchitecture: i386\nProvides: nano:amd64\nDescription: foreign\nDescription-md5: 2222222222222222\n\nPackage: nano\nVersion: 1\nArchitecture: amd64\nDescription: n\n", no_pins())
+        let choices = choices_for(s, ["^na"])
+        assert s.names[choices[0].group] == "vim"
+        assert choices[0].place == Place { file: 0, at: std.bytes.of_str(first).len() }
+    }
+}

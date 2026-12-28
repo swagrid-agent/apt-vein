@@ -42,12 +42,12 @@ fn open_words(words: Vec<bool>) -> Vec<u64> {
     [i for i in 0..words.len() if !words[i]]
 }
 
-// Rule 22: a provider with a description gives its group the place; a group that has one keeps it.
+// Rule 22: a provider with a description gives its group the place, also over the one the group has.
 fn pass_one(s: Store, group: u64, provider: u64, mut marks: Vec<Mark>) {
     let stride = s.arches.len() + 1
     if place_of(s, provider) is .Some(place) {
         let target = provider / stride
-        if marks[target].place is .None { marks[target].place = .Some(place) }
+        marks[target].place = .Some(place)
         for w in 0..marks[group].words.len() {
             if marks[group].words[w] { marks[target].words[w] = true }
         }
