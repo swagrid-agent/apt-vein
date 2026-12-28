@@ -14,9 +14,10 @@ test "docker line gives one source with arch amd64" {
 test "linuxmint line has no arch and four components" {
     let s = parse_list("deb http://packages.linuxmint.com zena main upstream import backport #id:linuxmint_main\n")
     assert s.len() == 1
+    assert s[0].uri == "http://packages.linuxmint.com"
+    assert s[0].suite == "zena"
     assert s[0].arches.len() == 0
-    assert s[0].components.len() == 4
-    assert s[0].components[3] == "backport"
+    assert s[0].components == ["main", "upstream", "import", "backport"]
 }
 
 test "commented deb line gives nothing" {
@@ -45,6 +46,8 @@ test "deb822 paragraph gives the nodesource source" {
     assert s.len() == 1
     assert s[0].uri == "https://deb.nodesource.com/node_24.x"
     assert s[0].suite == "nodistro"
+    assert s[0].components == ["main"]
+    assert s[0].arches.len() == 1
     assert s[0].arches[0] == "amd64"
 }
 
@@ -77,4 +80,20 @@ test "deb822 continued components give two components" {
 
 test "deb822 empty data gives nothing" {
     assert parse_deb822(b"").len() == 0
+}
+
+test "brackets inside the uri are no option block" {
+    let s = parse_list("deb cdrom:[Mint]/ zena main\r\n")
+    assert s.len() == 1
+    assert s[0].uri == "cdrom:[Mint]/"
+    assert s[0].suite == "zena"
+    assert s[0].components == ["main"]
+}
+
+test "deb822 comment lines inside a field are ignored" {
+    let data = b"# head\nTypes: deb\nURIs: http://x\n# note\n http://y\nSuites: s\nComponents: main\n# a: b\n universe\n#Enabled: no"
+    let s = parse_deb822(data)
+    assert s.len() == 2
+    assert s[1].uri == "http://y"
+    assert s[1].components == ["main", "universe"]
 }

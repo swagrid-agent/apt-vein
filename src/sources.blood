@@ -1,7 +1,6 @@
 namespace apt_vein
 
 const HASH_BYTE: u8 = 35
-const OPEN_BYTE: u8 = 91
 const CLOSE_BYTE: u8 = 93
 const NEWLINE_BYTE: u8 = 10
 const COMMA_BYTE: u8 = 44
@@ -34,20 +33,19 @@ fn arch_values(options: str) -> Vec<str> {
 fn list_line(raw: str) -> Option<Source> {
     let raw_bytes = std.bytes.of_str(raw)
     let hash = std.bytes.find_byte(raw_bytes, 0, raw_bytes.len(), HASH_BYTE)
-    let body = raw[0..hash]
-    let body_bytes = std.bytes.of_str(body)
-    let open = std.bytes.find_byte(body_bytes, 0, body_bytes.len(), OPEN_BYTE)
-    let close = std.bytes.find_byte(body_bytes, open, body_bytes.len(), CLOSE_BYTE)
-    let has_block = close < body_bytes.len()
-    let after_from = if has_block { close + 1 } else { body_bytes.len() }
-    let options = if has_block { body[open + 1..close] } else { "" }
-    let words: Vec<str> = split_words(body[0..open])
-    let tail = body[after_from..].clone()
-    for word in split_words(tail) { words.push(word.clone()) }
-    if words.len() < 3 || words[0] != "deb" { return .None }
+    let body = raw[0..hash].trim().clone()
+    if !body.starts_with("deb ") && !body.starts_with("deb\t") { return .None }
+    let rest = body[4..].trim().clone()
+    let rest_bytes = std.bytes.of_str(rest)
+    let close = std.bytes.find_byte(rest_bytes, 0, rest_bytes.len(), CLOSE_BYTE)
+    let has_block = rest.starts_with("[") && close < rest_bytes.len()
+    let options = if has_block { rest[1..close].clone() } else { "" }
+    let tail = if has_block { rest[close + 1..].clone() } else { rest.clone() }
+    let words = split_words(tail)
+    if words.len() < 2 { return .None }
     let components: Vec<str> = []
-    for i in 3..words.len() { components.push(words[i].clone()) }
-    .Some(Source { uri: words[1].clone(), suite: words[2].clone(), components: components, arches: arch_values(options) })
+    for i in 2..words.len() { components.push(words[i].clone()) }
+    .Some(Source { uri: words[0].clone(), suite: words[1].clone(), components: components, arches: arch_values(options) })
 }
 
 pub fn parse_list(text: str) -> Vec<Source> {
@@ -96,7 +94,23 @@ fn record_sources(data: [u8], record: Range) -> Vec<Source> {
     sources
 }
 
-pub fn parse_deb822(data: [u8]) -> Vec<Source> {
+fn without_comments(data: [u8]) -> std.bytes.Bytes {
+    let kept = std.bytes.Bytes.new()
+    let start: u64 = 0
+    while start < data.len() {
+        let end = std.bytes.find_byte(data, start, data.len(), NEWLINE_BYTE)
+        if data[start] != HASH_BYTE {
+            kept.push_bytes(data[start..end])
+            kept.push_byte(NEWLINE_BYTE)
+        }
+        start = end + 1
+    }
+    kept
+}
+
+pub fn parse_deb822(raw: [u8]) -> Vec<Source> {
+    let kept = without_comments(raw)
+    let data = kept.view_of()
     let sources: Vec<Source> = []
     let from: u64 = 0
     while next_record(data, from) is .Some(record) {
