@@ -1,9 +1,0 @@
-{
-  "goal": "open-source",
-  "why": "apt search needs 1.25 s on every call, also with apt 3.0 in Debian 13; the same data can be read in a tenth of that time",
-  "privacy": "public",
-  "stage": "product",
-  "needs": ["blood", "apt-cache"],
-  "checks": ["blood check .", "blood lint .", "blood test ."],
-  "tests": ["**/*_tests.blood", "tests/**"]
-}
