@@ -1,45 +1,49 @@
-namespace records
+namespace apt_find
 
 @derive(Copy)
 pub struct Range { start: u64, end: u64 }
+
+fn line_is_empty(data: [u8], at: u64, ce: u64) -> bool {
+    let i = at
+    while i < ce {
+        let b = data[i]
+        if b != 32 && b != 9 && b != 13 { return false }
+        i = i + 1
+    }
+    true
+}
+
+fn line_end(data: [u8], pos: u64, n: u64, bound: u64) -> u64 {
+    let nl = std.bytes.find_byte(data, pos, n, 10)
+    if nl == n || nl > bound { bound } else { nl }
+}
+
+fn adjust_cr(data: [u8], pos: u64, le: u64, bound: u64) -> u64 {
+    let ce = le
+    if ce > pos && ce <= bound && ce > 0 && ce <= data.len() && data[ce - 1] == 13 { ce = ce - 1 }
+    if ce < pos { ce = pos }
+    ce
+}
 
 pub fn next_record(data: [u8], from: u64) -> Option<Range> {
     let n = data.len()
     let at = from
     while at < n {
-        let nl = std.bytes.find_byte(data, at, n, 10)
-        let line_end = if nl == n { n } else { nl }
-        let ce = line_end
-        if ce > at && data[ce - 1] == 13 { ce = ce - 1 }
-        let empty = true
-        let i = at
-        while i < ce {
-            let b = data[i]
-            if b != 32 && b != 9 && b != 13 { empty = false }
-            i = i + 1
-        }
-        if !empty { break }
-        at = if nl == n { n } else { nl + 1 }
+        let le = line_end(data, at, n, n)
+        let ce = adjust_cr(data, at, le, n)
+        if !line_is_empty(data, at, ce) { break }
+        at = if le == n { n } else { le + 1 }
     }
     if at >= n { return .None }
     let start = at
     let end = start
     let pos = start
     while pos < n {
-        let nl = std.bytes.find_byte(data, pos, n, 10)
-        let line_end = if nl == n { n } else { nl }
-        let ce = line_end
-        if ce > pos && data[ce - 1] == 13 { ce = ce - 1 }
-        let empty = true
-        let i = pos
-        while i < ce {
-            let b = data[i]
-            if b != 32 && b != 9 && b != 13 { empty = false }
-            i = i + 1
-        }
-        if empty { break }
+        let le = line_end(data, pos, n, n)
+        let ce = adjust_cr(data, pos, le, n)
+        if line_is_empty(data, pos, ce) { break }
         end = ce
-        pos = if nl == n { n } else { nl + 1 }
+        pos = if le == n { n } else { le + 1 }
     }
     .Some(Range { start: start, end: end })
 }
@@ -52,6 +56,22 @@ fn eq_ci_byte(a: u8, b: u8) -> bool {
     x == y
 }
 
+fn name_matches(data: [u8], start: u64, end: u64, name: str) -> bool {
+    let namelen = name.len()
+    if end < start { return false }
+    if end - start != namelen { return false }
+    let i = 0
+    while i < namelen {
+        if !eq_ci_byte(data[start + i], name.byte(i)) { return false }
+        i = i + 1
+    }
+    true
+}
+
+fn process_field(data: [u8], record_end: u64, n: u64, pos: u64, nl: u64) -> u64 {
+    if nl == n || nl > record_end { record_end } else { nl + 1 }
+}
+
 pub fn field(data: [u8], record: Range, name: str) -> Option<Range> {
     let n = data.len()
     let pos = record.start
@@ -60,30 +80,19 @@ pub fn field(data: [u8], record: Range, name: str) -> Option<Range> {
     let cur_val_start: u64 = 0
     let cur_val_end: u64 = 0
     let has = false
-    let namelen = name.len()
     while pos < record.end {
+        let le = line_end(data, pos, n, record.end)
         let nl = std.bytes.find_byte(data, pos, n, 10)
-        let line_end = if nl == n || nl > record.end { record.end } else { nl }
-        let ce = line_end
-        if ce > pos && ce <= n && data[ce - 1] == 13 && ce <= record.end { ce = ce - 1 }
-        if ce < pos { ce = pos }
+        let ce = adjust_cr(data, pos, le, record.end)
         let is_cont = pos < record.end && (data[pos] == 32 || data[pos] == 9)
         if is_cont {
             if has { cur_val_end = ce }
-            pos = if nl == n || nl > record.end { record.end } else { nl + 1 }
+            pos = process_field(data, record.end, n, pos, nl)
             if pos > record.end { pos = record.end }
             continue
         }
-        if has {
-            let matchn = (cur_name_end - cur_name_start == namelen)
-            let i = 0
-            while matchn && i < namelen {
-                if !eq_ci_byte(data[cur_name_start + i], name.byte(i)) { matchn = false }
-                i = i + 1
-            }
-            if matchn {
-                return .Some(Range { start: cur_val_start, end: cur_val_end })
-            }
+        if has && name_matches(data, cur_name_start, cur_name_end, name) {
+            return .Some(Range { start: cur_val_start, end: cur_val_end })
         }
         let colon: u64 = ce
         let j = pos
@@ -93,7 +102,7 @@ pub fn field(data: [u8], record: Range, name: str) -> Option<Range> {
         }
         if colon == ce {
             has = false
-            pos = if nl == n || nl > record.end { record.end } else { nl + 1 }
+            pos = process_field(data, record.end, n, pos, nl)
             if pos > record.end { pos = record.end }
             continue
         }
@@ -107,19 +116,11 @@ pub fn field(data: [u8], record: Range, name: str) -> Option<Range> {
         cur_val_start = vs
         cur_val_end = ce
         has = true
-        pos = if nl == n || nl > record.end { record.end } else { nl + 1 }
+        pos = process_field(data, record.end, n, pos, nl)
         if pos > record.end { pos = record.end }
     }
-    if has {
-        let matchn = (cur_name_end - cur_name_start == namelen)
-        let i = 0
-        while matchn && i < namelen {
-            if !eq_ci_byte(data[cur_name_start + i], name.byte(i)) { matchn = false }
-            i = i + 1
-        }
-        if matchn {
-            return .Some(Range { start: cur_val_start, end: cur_val_end })
-        }
+    if has && name_matches(data, cur_name_start, cur_name_end, name) {
+        return .Some(Range { start: cur_val_start, end: cur_val_end })
     }
     .None
 }
