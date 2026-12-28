@@ -15,3 +15,38 @@ test "site_of gives the host without user and port" {
 test "site_of of a URI without scheme gives its host" {
     assert site_of("deb.nodesource.com/node_24.x") == "deb.nodesource.com"
 }
+
+test "index_files lists amd64, i386, translation and status in this order" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("vein")?
+        defer std.r#test.TempDir.close(move t)?
+        std.sys.write_text(t.join("h_dists_s_InRelease"), "Origin: O\n")?
+        std.sys.write_text(t.join("h_dists_s_main_binary-i386_Packages"), "")?
+        std.sys.write_text(t.join("h_dists_s_main_binary-amd64_Packages"), "")?
+        std.sys.write_text(t.join("h_dists_s_main_i18n_Translation-en"), "")?
+        let sources: Vec<Source> = [Source { uri: "http://h", suite: "s", components: ["main"], arches: [] }]
+        let arches: Vec<str> = ["amd64", "i386"]
+        let files = index_files(sources, arches, t.path())?
+        assert files.len() == 4
+        assert files[0].path.ends_with("h_dists_s_main_binary-amd64_Packages")
+        assert files[0].kind == Kind.Packages
+        assert files[0].arch == "amd64"
+        assert files[1].path.ends_with("h_dists_s_main_binary-i386_Packages")
+        assert files[1].arch == "i386"
+        assert files[2].kind == Kind.Translation
+        assert files[3].kind == Kind.Status
+    }
+}
+
+test "index_files without an InRelease or Release file gives only the status file" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("vein")?
+        defer std.r#test.TempDir.close(move t)?
+        std.sys.write_text(t.join("h_dists_s_main_binary-amd64_Packages"), "")?
+        let sources: Vec<Source> = [Source { uri: "http://h", suite: "s", components: ["main"], arches: [] }]
+        let arches: Vec<str> = ["amd64"]
+        let files = index_files(sources, arches, t.path())?
+        assert files.len() == 1
+        assert files[0].kind == Kind.Status
+    }
+}
