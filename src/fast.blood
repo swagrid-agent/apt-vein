@@ -2,7 +2,8 @@ namespace apt_vein
 
 // Required part of a word: the longest run of plain characters that every text
 // found by the word must hold. Returns "" when the word has a construct that the
-// run cannot see through (alternation, groups, brackets, backslash, non-ASCII).
+// run cannot see through (alternation, groups, brackets, backslash, non-ASCII),
+// or `+` with `*` or `?` behind it: `ab+?` is found in `a` too.
 pub fn required_part(word: str) -> str {
     let w = std.bytes.of_str(word)
     let best = w[0..0]
@@ -11,6 +12,7 @@ pub fn required_part(word: str) -> str {
         let c: u8 = if at < w.len() { w[at] } else { 36 }
         if c >= 127 || c < 32 || std.bytes.find_byte(b"|()[{\\", 0, 6, c) < 6 { return "" }
         if std.bytes.find_byte(b"*?+.^$", 0, 6, c) == 6 { continue }
+        if (c == 42 || c == 63) && at > 0 && w[at - 1] == 43 { return "" }
         let end = if (c == 42 || c == 63) && at > start { at - 1 } else { at }
         if end - start > best.len() { best = w[start..end] }
         start = at + 1

@@ -49,3 +49,8 @@ test "contains does not find anything in an empty text" {
 test "contains does not cross a carriage return" {
     assert !contains(b"lib\rdev", b"-dev")
 }
+
+test "required part is empty when a plus sign is followed by a star or a question mark" {
+    assert required_part("vimq+?") == ""
+    assert required_part("vimq+*") == ""
+}

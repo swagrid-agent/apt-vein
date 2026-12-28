@@ -113,3 +113,30 @@ test "a provider gives its place also to a group that has one" {
         assert choices[0].place == Place { file: 0, at: std.bytes.of_str(first).len() }
     }
 }
+
+test "a provider added last is used first" {
+    provide { Posix } {
+        let s = two_arches()
+        let first = "Package: vim\nVersion: 1\nArchitecture: amd64\nProvides: nano\nDescription: one\nDescription-md5: 1111111111111111\n"
+        let second = "Package: vim\nVersion: 2\nArchitecture: i386\nProvides: nano:amd64\nDescription: two\nDescription-md5: 2222222222222222\n"
+        add(mut s, 0, list_of(Kind.Packages, false), first, no_pins())
+        add(mut s, 1, list_of(Kind.Packages, false), second, no_pins())
+        let choices = choices_for(s, ["^na"])
+        assert [s.names[c.group].clone() for c in choices] == ["vim"]
+        assert choices[0].place == Place { file: 0, at: 0 }
+    }
+}
+
+test "a group that comes later passes the mark it got on with its own" {
+    provide { Posix } {
+        let s = two_arches()
+        assert bucket("vim") < bucket("nano")
+        add(mut s, 0, list_of(Kind.Packages, false), "Package: vim\nVersion: 1\nArchitecture: amd64\nDescription: v\n\nPackage: nano\nVersion: 1\nArchitecture: amd64\nProvides: vim\nDescription: n\n\nPackage: x\nVersion: 1\nArchitecture: amd64\nProvides: nano\nDescription: x\n", no_pins())
+        let choices = choices_for(s, ["^vi", "^na"])
+        let none: Vec<u64> = []
+        assert [s.names[c.group].clone() for c in choices] == ["vim", "nano", "x"]
+        assert choices[0].open == [1]
+        assert choices[1].open == none
+        assert choices[2].open == none
+    }
+}

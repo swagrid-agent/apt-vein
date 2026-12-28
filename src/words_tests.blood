@@ -61,3 +61,10 @@ test "use_utf8 succeeds on a machine with C.UTF-8" {
         assert use_utf8()
     }
 }
+
+test "a letter with a plus sign and a question mark may be missing" {
+    provide { Posix } {
+        assert matches("vimq+?", "vim")
+        assert matches("vimq+*", "vim")
+    }
+}

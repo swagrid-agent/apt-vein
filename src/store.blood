@@ -117,7 +117,6 @@ fn add_provider(mut s: Store, provider: u64, name: str, arch: str) {
 fn add_provided(mut s: Store, provider: u64, e: Entry, provided: str) {
     let parts = provided.split(":")
     let name = parts[0].trim().clone()
-    if name == e.name { return }
     if parts.len() == 2 {
         let arch = parts[1].trim().clone()
         if arch == ANY_ARCH {
@@ -145,7 +144,7 @@ fn add_providers(mut s: Store, e: Entry) {
         if e.multi_arch == MultiArch.Foreign {
             for i in 0..s.arches.len() {
                 let arch = s.arches[i].clone()
-                if arch != e.arch { add_provider(mut s, provider, e.name, arch) }
+                if slot_of(s, own, arch) != .Some(provider) { add_provider(mut s, provider, e.name, arch) }
             }
         }
         if e.multi_arch == MultiArch.Allowed {
@@ -153,6 +152,7 @@ fn add_providers(mut s: Store, e: Entry) {
             add_provider(mut s, provider, own_any, ANY_ARCH)
         }
         for provided in provided_names(e.provides) {
+            if provided == e.name { continue }
             let plain = provided.split(":").len() == 1
             if e.multi_arch == MultiArch.Allowed && plain {
                 let plain_any = "$provided:any"
@@ -173,8 +173,8 @@ pub fn add_scan(mut s: Store, file: u64, index: IndexFile, move scanned: Scan, p
         if index.kind == Kind.Translation {
             add_translation(mut s, file, e)
         } else {
-            add_providers(mut s, e)
             if e.version.len() > 0 {
+                add_providers(mut s, e)
                 let priority = if is_status && !e.installed { PRIORITY_NOT_INSTALLED } else { of_file }
                 add_version(mut s, file, e, priority, is_status && e.installed, named)
             }
@@ -197,6 +197,7 @@ fn qualified_providers(s: Store, name: str, arch: str) -> Vec<u64> {
 }
 
 // Rule 19, last point: each `T:A` of a dependency field gets the packages of (T, A) as providers, once after all files.
+// Many files name the same `T:A`; its providers are added only the first time.
 pub fn add_qualified(mut s: Store, wanted: Vec<Qualified>) {
     for q in wanted {
         let found = qualified_providers(s, q.name, q.arch)
@@ -204,6 +205,7 @@ pub fn add_qualified(mut s: Store, wanted: Vec<Qualified>) {
         let qualified_name = "${q.name}:${q.arch}"
         let group = group_id(mut s, qualified_name)
         if slot_of(s, group, ANY_ARCH) is .Some(slot) {
+            if s.providers[slot].len() > 0 { continue }
             for p in found { s.providers[slot].push(p) }
         }
     }

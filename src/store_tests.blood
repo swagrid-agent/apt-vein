@@ -179,3 +179,39 @@ test "qualified name gets its package and then the providers of that package" {
     add_qualified(mut s, [Qualified { name: "g", arch: "i386" }])
     assert s.providers[5] == [1]
 }
+
+test "allowed package offers its plain names in any too" {
+    let s = two_arches()
+    add(mut s, 0, list_of(Kind.Packages, false), "Package: p\nArchitecture: amd64\nVersion: 1\nMulti-Arch: allowed\nProvides: x (= 1), y:any, z:i386\n", no_pins())
+    assert s.providers[group_id(mut s, "x") * 3] == [0]
+    assert s.providers[group_id(mut s, "x:any") * 3 + 2] == [0]
+    assert s.providers[group_id(mut s, "y:any") * 3 + 2] == [0]
+    assert s.providers[group_id(mut s, "z") * 3 + 1] == [0]
+}
+
+test "package may provide its own name in any but not its plain name" {
+    let s = two_arches()
+    add(mut s, 0, list_of(Kind.Packages, false), "Package: p\nArchitecture: amd64\nVersion: 1\nProvides: p, p:any\n", no_pins())
+    assert s.providers[0].len() == 0
+    assert s.providers[group_id(mut s, "p:any") * 3 + 2] == [0]
+}
+
+test "foreign package for all architectures is a provider only in the other one" {
+    let s = two_arches()
+    add(mut s, 0, list_of(Kind.Packages, false), "Package: p\nArchitecture: all\nVersion: 1\nMulti-Arch: foreign\n", no_pins())
+    assert s.providers[0].len() == 0
+    assert s.providers[1] == [0]
+}
+
+test "record without a version is no provider" {
+    let s = two_arches()
+    add(mut s, 0, list_of(Kind.Packages, false), "Package: p\nArchitecture: amd64\nProvides: x\n", no_pins())
+    assert s.names.len() == 0
+}
+
+test "qualified name that is wanted twice gets its providers once" {
+    let s = two_arches()
+    add(mut s, 0, list_of(Kind.Packages, false), "Package: g\nArchitecture: i386\nVersion: 1\n", no_pins())
+    add_qualified(mut s, [Qualified { name: "g", arch: "i386" }, Qualified { name: "g", arch: "i386" }])
+    assert s.providers[5] == [1]
+}
