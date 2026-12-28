@@ -1,0 +1,13 @@
+namespace apt_find
+
+pub fn greet() -> str {
+    "hello from apt_find\n"
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(greet())?
+}
+
+test "greets" {
+    assert greet() == "hello from apt_find\n"
+}

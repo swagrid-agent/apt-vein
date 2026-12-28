@@ -1,0 +1,5 @@
+Package {
+    name: "apt_find"
+    version: "0.1.0"
+    entry: "apt_find.main"
+}

@@ -1,0 +1,6 @@
+__pycache__/
+.pytest_cache/
+.blood/
+/build/
+/dist/
+/apt_find
