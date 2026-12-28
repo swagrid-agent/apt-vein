@@ -1,6 +1,6 @@
 namespace apt_vein
 
-fn run(args: Vec<str>) -> u8 needs { std.sys.Stdio } {
+fn run(args: Vec<str>) -> u8 needs { std.sys.Stdio, Posix } {
     match parse_args(args) {
         .BadOption { option: o } => {
             std.sys.Stdio.eprintln("apt-vein: option not supported: $o")
@@ -11,6 +11,13 @@ fn run(args: Vec<str>) -> u8 needs { std.sys.Stdio } {
                 std.sys.Stdio.eprintln("E: You must give at least one search pattern")
                 100
             } else {
+                use_utf8()
+                for word in w {
+                    if compile(word) is .None {
+                        std.sys.Stdio.eprintln("E: Regex compilation error")
+                        return 100
+                    }
+                }
                 0
             }
         },
@@ -18,7 +25,7 @@ fn run(args: Vec<str>) -> u8 needs { std.sys.Stdio } {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, Posix } {
         let args = std.os.args()
         run(args)
     }

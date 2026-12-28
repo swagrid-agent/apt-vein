@@ -1,0 +1,63 @@
+namespace apt_vein
+
+fn matches(word: str, text: str) -> bool needs { Posix } {
+    match compile(word) {
+        .Some(p) => found(p, std.bytes.of_str(text)),
+        .None => false,
+    }
+}
+
+test "anchored word with a wildcard finds the name" {
+    provide { Posix } {
+        assert matches("^vi.*r$", "VIm editor")
+    }
+}
+
+test "anchored word does not find a text that starts with a space" {
+    provide { Posix } {
+        assert !matches("^vi.*r$", "a vim editor")
+    }
+}
+
+test "an unclosed bracket is refused" {
+    provide { Posix } {
+        assert compile("[") is .None
+    }
+}
+
+test "an unclosed parenthesis is refused" {
+    provide { Posix } {
+        assert compile("a(") is .None
+    }
+}
+
+test "the empty word is found in the empty text" {
+    provide { Posix } {
+        assert matches("", "")
+    }
+}
+
+test "a single dot finds a two byte UTF-8 letter" {
+    provide { Posix } {
+        assert use_utf8()
+        assert matches("^.$", "é")
+    }
+}
+
+test "a dot finds a line end" {
+    provide { Posix } {
+        assert matches("a.b", "a\nb")
+    }
+}
+
+test "a caret does not find the start of a later line" {
+    provide { Posix } {
+        assert !matches("^b", "a\nb")
+    }
+}
+
+test "use_utf8 succeeds on a machine with C.UTF-8" {
+    provide { Posix } {
+        assert use_utf8()
+    }
+}

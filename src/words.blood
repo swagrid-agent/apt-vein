@@ -1,0 +1,31 @@
+namespace apt_vein
+
+extern service Posix {
+    fn setlocale(category: i32, name: std.ffi.CStr) -> Option<std.ffi.Ptr<u8>> = "setlocale";
+    fn regcomp(@ptr mut out: [u64], pattern: std.ffi.CStr, flags: i32) -> i32 = "regcomp";
+    fn regexec(@ptr compiled: [u64], @ptr text: [u8], n: u64, @ptr mut bounds: [i32], flags: i32) -> i32 = "regexec";
+}
+
+const LC_ALL: i32 = 6
+const EXTENDED_ICASE_NOSUB: i32 = 11
+const STARTEND: i32 = 4
+
+pub struct Pattern { compiled: Vec<u64> }
+
+pub fn use_utf8() -> bool needs { Posix } {
+    Posix.setlocale(LC_ALL, c"C.UTF-8").is_some()
+}
+
+pub fn compile(word: str) -> Option<Pattern> needs { Posix } {
+    let compiled: Vec<u64> = Vec.filled(32, 0u64)
+    let status = provide { std.mem.Arena } {
+        try { Posix.regcomp(mut compiled, std.ffi.CStr.from_str(word)?, EXTENDED_ICASE_NOSUB) } catch { std.Malformed { .. } => 1i32 }
+    }
+    if status != 0 { return .None }
+    .Some(Pattern { compiled: compiled })
+}
+
+pub fn found(p: Pattern, text: [u8]) -> bool needs { Posix } {
+    let bounds: Vec<i32> = [0i32, text.len().to_i32()]
+    Posix.regexec(p.compiled, text, 0, mut bounds, STARTEND) == 0
+}
