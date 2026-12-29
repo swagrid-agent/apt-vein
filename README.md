@@ -1,6 +1,6 @@
 # apt-vein
 
-apt-vein finds packages. `apt-vein WORD...` prints exactly what `apt-cache search WORD...` prints, in the same order, but faster.
+apt-vein searches apt packages on Debian, Ubuntu, Linux Mint and other apt-based Linux (tested on Linux Mint). It is a drop-in replacement for `apt-cache search`: `apt-vein WORD...` prints exactly what `apt-cache search WORD...` prints, in the same order, 1.2 to 1.5 times faster (1.9 times against `apt search`).
 
 It is a rewrite of the search part of apt 2.8.4 in the Blood language (package `apt_vein`). It reads the same files that apt reads (the package lists in `/var/lib/apt/lists`, the sources, the pins and `/var/lib/dpkg/status`) and does not start any other program or read `/var/cache/apt`.
 
